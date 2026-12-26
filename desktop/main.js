@@ -1,8 +1,11 @@
-const { app, BrowserWindow, protocol, net, ipcMain, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, protocol, net, ipcMain, safeStorage, shell, Tray, Menu } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { pathToFileURL } = require('url')
 const { createTokenStore, resolveInsideRoot } = require('./token-store')
+
+// 与安装包的 appId 一致，任务栏固定的图标才能和运行中的窗口归为一组
+app.setAppUserModelId('top.okkk.notes')
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -28,12 +31,27 @@ ipcMain.handle('notes-secure:remove', () => store().remove())
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   let win
-  app.on('second-instance', () => {
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
-  })
+  let tray // 保持引用，否则托盘图标会被回收后消失
+  let quitting = false
+  function showWindow() {
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  app.on('second-instance', showWindow)
+  app.on('before-quit', () => { quitting = true })
+  async function createTray() {
+    // 直接取 exe 自带的应用图标，不用另外打包图标文件
+    tray = new Tray(await app.getFileIcon(process.execPath, { size: 'small' }))
+    tray.setToolTip('备忘录')
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '打开备忘录', click: showWindow },
+      { type: 'separator' },
+      { label: '退出', click: () => app.quit() },
+    ]))
+    tray.on('click', showWindow)
+  }
   app.whenReady().then(() => {
     const root = path.join(__dirname, 'web')
     protocol.handle('app', (req) => {
@@ -76,6 +94,14 @@ else {
       }
     })
     win.loadURL('app://local/index.html')
+    // 点关闭按钮只收到托盘；托盘创建成功后才拦截，避免窗口藏了却找不回来
+    win.on('close', (event) => {
+      if (quitting || !tray) return
+      event.preventDefault()
+      win.hide()
+    })
+    win.on('session-end', () => { quitting = true }) // 关机、注销时不拦
+    createTray().catch((err) => console.error('托盘创建失败', err))
   })
   app.on('window-all-closed', () => app.quit())
 }
