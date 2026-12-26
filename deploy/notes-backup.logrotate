@@ -1,0 +1,10 @@
+# 放到 /etc/logrotate.d/notes-backup，防止 backup.log 无限增长
+/var/backups/notes/backup.log {
+    monthly
+    rotate 6
+    compress
+    missingok
+    notifempty
+    su notes notes
+    create 600 notes notes
+}

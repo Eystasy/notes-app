@@ -1,0 +1,36 @@
+{
+  "author": "notes",
+  "build": {
+    "appId": "top.okkk.notes",
+    "artifactName": "Notes-Setup-${version}.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "token-store.js",
+      "web/**"
+    ],
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "productName": "Notes",
+    "win": {
+      "target": "nsis"
+    }
+  },
+  "description": "备忘录桌面端",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "main.js",
+  "name": "notes-desktop",
+  "private": true,
+  "scripts": {
+    "dist": "electron-builder --win nsis --publish never",
+    "predist": "node -e \"const fs=require('fs');for(const f of ['main.js','preload.js','token-store.js','web/index.html']){if(!fs.existsSync(f)){console.error('打包缺少文件: '+f+'（web/index.html 需先把 web/dist 复制到 desktop/web）');process.exit(1)}}\"",
+    "start": "electron .",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "version": "4.7.1"
+}

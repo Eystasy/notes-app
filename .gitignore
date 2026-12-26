@@ -1,0 +1,12 @@
+node_modules/
+dist/
+desktop/web/
+web/ios/
+web/build/
+web/Payload/
+*.ipa
+.env
+*.sqlite*
+*.zip
+*.tar.gz
+artifacts/
