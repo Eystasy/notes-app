@@ -2,6 +2,10 @@ import { Component, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './theme.css'
+import './ios.css'
+import { Capacitor } from '@capacitor/core'
+
+if (Capacitor.getPlatform() === 'ios') document.documentElement.classList.add('ios')
 
 class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }

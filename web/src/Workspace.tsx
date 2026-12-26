@@ -155,6 +155,30 @@ export function Workspace({ user, offline, checkSession, logout }: Props) {
     }
   }, [])
 
+  // ---- iOS：从屏幕左缘右滑返回列表 ----
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'ios') return
+    let start: { x: number; y: number } | null = null
+    const down = (e: TouchEvent) => {
+      const t = e.touches[0]
+      start = e.touches.length === 1 && t.clientX < 28 ? { x: t.clientX, y: t.clientY } : null
+    }
+    const up = (e: TouchEvent) => {
+      const t = e.changedTouches[0]
+      if (start && t.clientX - start.x > 70 && Math.abs(t.clientY - start.y) < 60) {
+        (document.activeElement as HTMLElement | null)?.blur()
+        setView({ name: 'list' })
+      }
+      start = null
+    }
+    document.addEventListener('touchstart', down, { passive: true })
+    document.addEventListener('touchend', up, { passive: true })
+    return () => {
+      document.removeEventListener('touchstart', down)
+      document.removeEventListener('touchend', up)
+    }
+  }, [])
+
   // ---- 页面数据与树结构 ----
   const infos = new Map<string, PageInfo>()
   pages?.forEach((p, id) => infos.set(id, readInfo(id, p)))
@@ -653,7 +677,7 @@ export function Workspace({ user, offline, checkSession, logout }: Props) {
       <main>
         <header>
           <button className="side-toggle open-side" aria-label="展开侧栏" title="展开侧栏（Ctrl+\\）" onClick={() => setSideHidden(false)}><Icon name="sidebar" /></button>
-          <button className="back" aria-label="返回" onClick={() => setView({ name: 'list' })}>‹ 返回</button>
+          <button className="back" aria-label="返回" onClick={() => setView({ name: 'list' })}><Icon name="chevron" />页面</button>
           <span className="crumb">
             {current && ancestorsOf(current).map((a) => (
               <span key={a.id}><button onClick={() => openPage(a.id)}>{a.title || '新页面'}</button><span className="sep">/</span></span>
