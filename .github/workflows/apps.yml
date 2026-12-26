@@ -53,6 +53,14 @@ jobs:
         working-directory: web
       - run: npx cap add ios && npx cap sync ios
         working-directory: web
+      # 用自己的图标和启动图覆盖 Capacitor 默认图
+      - name: apply app icon and splash
+        working-directory: web
+        run: |
+          assets=ios/App/App/Assets.xcassets
+          test -f $assets/AppIcon.appiconset/AppIcon-512@2x.png
+          cp assets/AppIcon-1024.png $assets/AppIcon.appiconset/AppIcon-512@2x.png
+          for f in $assets/Splash.imageset/*.png; do cp assets/splash.png "$f"; done
       # 确认 keyboard/app/preferences 插件被识别，且部署目标不高于 15.5（iOS 15.5 可装）。
       # 部署目标按数值比较：15.6 也装不了，只查主版本会漏。
       - name: verify ios plugins and deployment target
