@@ -2,10 +2,6 @@ import { Component, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './theme.css'
-import './ios.css'
-import { Capacitor } from '@capacitor/core'
-
-if (Capacitor.getPlatform() === 'ios') document.documentElement.classList.add('ios')
 
 class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
@@ -41,7 +37,7 @@ if (
       navigator.serviceWorker.ready.then(async () => {
         const urls = performance.getEntriesByType('resource').map((e) => e.name)
           .filter((u) => u.startsWith(`${location.origin}/assets/`))
-        await (await caches.open('notes-shell-v2')).addAll(urls)
+        await (await caches.open('notes-shell-v3')).addAll(urls)
       }).catch(() => {})
       setInterval(check, 60 * 60_000)
       document.addEventListener('visibilitychange', () => {

@@ -13,7 +13,25 @@ declare global {
 
 const protocol = typeof location !== 'undefined' ? location.protocol : ''
 export const isNative = ['app:', 'capacitor:'].includes(protocol)
-export const SERVER = isNative ? 'https://ns.okkk.top' : (typeof location !== 'undefined' ? location.origin : '')
+const DEFAULT_SERVER = 'https://ns.okkk.top'
+function savedServer(): string {
+  if (!isNative) return typeof location !== 'undefined' ? location.origin : ''
+  try { return localStorage.getItem('notes-server-origin') || DEFAULT_SERVER } catch { return DEFAULT_SERVER }
+}
+export let SERVER = savedServer()
+
+/** 桌面/iOS 首次登录前可配置服务端域名；更新当前模块绑定并持久化。 */
+export function configureServerOrigin(value: string): string {
+  const raw = value.trim()
+  const url = new URL(raw.includes('://') ? raw : `https://${raw}`)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('服务器地址无效，请输入域名或 http(s) 地址')
+  }
+  const origin = url.origin.replace(/\/$/, '')
+  if (isNative) { try { localStorage.setItem('notes-server-origin', origin) } catch { /* 当前会话仍使用该地址 */ } }
+  SERVER = isNative ? origin : (typeof location !== 'undefined' ? location.origin : origin)
+  return SERVER
+}
 
 /** 带超时的 fetch：网络挂死时不无限等待（Safari 15 无 AbortSignal.timeout，手动实现） */
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {

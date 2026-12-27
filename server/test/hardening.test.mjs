@@ -338,15 +338,28 @@ test('墓碑过期后被清理，未过期保留', async () => {
 })
 
 test('损坏的密码哈希按密码错误处理，不抛错', async () => {
+  const previousDbPath = process.env.DB_PATH
   process.env.DB_PATH = join(tmpDir, 'unit.sqlite')
+
+  // auth.js 会加载 db.js 并持有一个 SQLite 连接。
+  // Windows 不允许删除仍被打开的数据库文件，因此测试结束必须显式关闭。
   const auth = await import('../src/auth.js')
-  assert.equal(await auth.verifyPassword('whatever', 'garbage'), false)
-  assert.equal(await auth.verifyPassword('whatever', 'a:b'), false)
-  assert.equal(await auth.verifyPassword('whatever', ''), false)
-  assert.equal(await auth.verifyPassword('whatever', null), false)
-  const hash = await auth.hashPassword('correct-password')
-  assert.equal(await auth.verifyPassword('correct-password', hash), true)
-  assert.equal(await auth.verifyPassword('wrong-password', hash), false)
+  const { db } = await import('../src/db.js')
+
+  try {
+    assert.equal(await auth.verifyPassword('whatever', 'garbage'), false)
+    assert.equal(await auth.verifyPassword('whatever', 'a:b'), false)
+    assert.equal(await auth.verifyPassword('whatever', ''), false)
+    assert.equal(await auth.verifyPassword('whatever', null), false)
+
+    const hash = await auth.hashPassword('correct-password')
+    assert.equal(await auth.verifyPassword('correct-password', hash), true)
+    assert.equal(await auth.verifyPassword('wrong-password', hash), false)
+  } finally {
+    db.close()
+    if (previousDbPath === undefined) delete process.env.DB_PATH
+    else process.env.DB_PATH = previousDbPath
+  }
 })
 
 test('CLI 未知命令给出人话报错并以非零码退出', async () => {

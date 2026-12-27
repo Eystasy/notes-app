@@ -10,3 +10,12 @@ web/Payload/
 *.zip
 *.tar.gz
 artifacts/
+.env.*
+!.env.example
+*.db
+*.pem
+*.key
+*.p12
+*.pfx
+*admin-credentials*
+.DS_Store

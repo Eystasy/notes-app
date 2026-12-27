@@ -38,9 +38,12 @@ export function openDoc(
     name: `u/${userId}/${key}`, // key 为 'workspace' 或 `page/${pageId}`
     document: doc,
     token: async () => (await api<{ ticket: string }>('/api/auth/ticket', 'POST')).ticket,
-    // 被服务端踢下线或鉴权失败时，重新调用 boot() 确认账号状态
+    // 只有明确的鉴权失败才重新确认账号状态。普通 WebSocket 断线（弱网、切换网络、
+    // 大文档传输中断）由 Hocuspocus 自动重连；不能把普通断线误判成退出登录。
     onAuthenticationFailed: notify,
-    onClose: notify,
+    // 后台合并发送：800ms 内的编辑合成一条消息。固定窗口（连续打字也会按时发出），
+    // 关闭页面时先发完缓冲；断线丢弃的缓冲由重连时的状态向量交换补齐。
+    flushDelay: 800,
   })
   remote.attach()
   const registryKey = `${userId}:${key}`

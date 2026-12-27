@@ -71,7 +71,7 @@ jobs:
         working-directory: server
       - run: npm run build
         working-directory: server
-      - run: bash -n deploy/backup.sh deploy/restore.sh
+      - run: bash -n deploy/backup.sh deploy/restore.sh deploy/install.sh
       # 桌面端主进程语法 + 令牌存储单测（不需要装 Electron）
       - run: node --check desktop/main.js && node --check desktop/preload.js && node --check desktop/token-store.js
       - run: node --test "desktop/test/*.test.mjs"

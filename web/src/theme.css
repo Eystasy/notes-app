@@ -410,3 +410,45 @@ header { justify-content: flex-start; gap: 8px; }
 
 .sidebar .pages { overflow-y: auto; min-height: 0; }
 .sidebar .pages .show-all { width: 100%; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+
+
+/* v5.0：明暗主题、同步状态与文档统计 */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #191a1c; --sidebar: #202225; --selected: #30343a; --text: #e7e8ea;
+  --muted: #a0a4aa; --done: #777d85; --accent: #70a7ff; --danger: #ff756d;
+  --toolbar: #292c30; --border: #3b3f45;
+}
+:root[data-theme='dark'] input:not([type=checkbox]) { background: #222529; color: var(--text); }
+:root[data-theme='dark'] .sidebar .new-page,
+:root[data-theme='dark'] .sidebar .page-row,
+:root[data-theme='dark'] .tree-title { color: var(--text); }
+:root[data-theme='dark'] .title::placeholder { color: #555b63; }
+:root[data-theme='dark'] .code-bar button:hover,
+:root[data-theme='dark'] .code-bar button[aria-pressed='false'],
+:root[data-theme='dark'] .code-bar .code-item.active { background: var(--selected); }
+.theme-toggle { flex: none; min-width: 30px; width: 30px; min-height: 30px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 19px; }
+.theme-toggle:hover { background: var(--selected); }
+.editor-stats { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.sync-indicator { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #d6a329; box-shadow: 0 0 0 2px color-mix(in srgb, #d6a329 18%, transparent); }
+.sync-indicator.saved { background: #2da66b; box-shadow: 0 0 0 2px color-mix(in srgb, #2da66b 18%, transparent); }
+.sync-indicator.syncing { background: #d6a329; }
+.sync-indicator.offline { background: #d64b45; box-shadow: 0 0 0 2px color-mix(in srgb, #d64b45 18%, transparent); }
+/* 允许桌面端正常选择正文，浏览器/Electron 原生右键菜单接管复制等操作。 */
+.tiptap, .tiptap * { -webkit-user-select: text; user-select: text; }
+@media (max-width: 700px) {
+  .editor-stats { font-size: 11px; gap: 5px; }
+  .theme-toggle { min-width: 28px; width: 28px; }
+}
+
+/* 同步状态点与提示 */
+.sync-status { position: relative; display: inline-flex; flex: none; }
+.sync-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; min-height: 30px; padding: 0; border: 0; background: none; }
+.sync-tip { position: absolute; top: 100%; right: 0; z-index: 40; padding: 4px 10px; white-space: nowrap; font-size: 12px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.16); }
+.narrow-only { display: none; }
+@media (max-width: 700px) {
+  .wide-only { display: none; }
+  .narrow-only { display: inline; }
+  .editor-stats { gap: 0; white-space: pre; }
+}

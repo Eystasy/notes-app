@@ -1,5 +1,5 @@
 import CodeBlock from '@tiptap/extension-code-block'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as ProseNode } from '@tiptap/pm/model'
 import { ALIASES, highlight } from './highlight'
@@ -15,16 +15,56 @@ const LANGUAGES: [string, string][] = [
   ['ruby', 'Ruby'], ['rust', 'Rust'], ['scala', 'Scala'], ['sql', 'SQL'], ['swift', 'Swift'],
   ['toml', 'TOML'], ['typescript', 'TypeScript'], ['xml', 'XML'], ['yaml', 'YAML'],
 ]
+// 节点不可变：没改过的代码块直接复用上次的分词结果
+const tokenCache = new WeakMap<ProseNode, ReturnType<typeof highlight>>()
+
+function blockDecorations(node: ProseNode, pos: number) {
+  let tokens = tokenCache.get(node)
+  if (!tokens) {
+    tokens = highlight(node.textContent, String(node.attrs.language ?? ''))
+    tokenCache.set(node, tokens)
+  }
+  return tokens.map((t) => Decoration.inline(pos + 1 + t.from, pos + 1 + t.to, { class: `tok-${t.type}` }))
+}
+
 function decorate(doc: ProseNode, name: string) {
   const list: Decoration[] = []
   doc.descendants((node, pos) => {
-    if (node.type.name !== name) return
-    for (const t of highlight(node.textContent, String(node.attrs.language ?? ''))) {
-      list.push(Decoration.inline(pos + 1 + t.from, pos + 1 + t.to, { class: `tok-${t.type}` }))
-    }
+    if (node.type.name !== name) return !node.isTextblock
+    list.push(...blockDecorations(node, pos))
     return false
   })
   return DecorationSet.create(doc, list)
+}
+
+/** 本次事务改动的区间（以事务后的文档坐标表示） */
+function changedRanges(tr: Transaction) {
+  const ranges: [number, number][] = []
+  tr.steps.forEach((step, i) => {
+    const rest = tr.mapping.slice(i + 1)
+    step.getMap().forEach((_a, _b, from, to) => ranges.push([rest.map(from, -1), rest.map(to, 1)]))
+    // 改属性（如切换语言）的步骤不产生位移，单独记它的位置
+    const { pos } = step as unknown as { pos?: unknown }
+    if (typeof pos === 'number') {
+      const at = rest.map(pos, -1)
+      ranges.push([at, at + 1])
+    }
+  })
+  return ranges
+}
+
+function updateDecorations(tr: Transaction, old: DecorationSet, name: string) {
+  let set = old.map(tr.mapping, tr.doc)
+  const size = tr.doc.content.size
+  for (const [from, to] of changedRanges(tr)) {
+    tr.doc.nodesBetween(Math.max(0, Math.min(from, size)), Math.max(0, Math.min(to, size)), (node, pos) => {
+      if (node.type.name !== name) return !node.isTextblock
+      set = set.remove(set.find(pos + 1, pos + node.nodeSize - 1))
+      set = set.add(tr.doc, blockDecorations(node, pos))
+      return false
+    })
+  }
+  return set
 }
 
 async function copyText(text: string) {
@@ -64,7 +104,7 @@ export const CodeBlockWithBar = CodeBlock.extend({
         key,
         state: {
           init: (_config, state) => decorate(state.doc, name),
-          apply: (tr, old) => (tr.docChanged ? decorate(tr.doc, name) : old),
+          apply: (tr, old) => (tr.docChanged ? updateDecorations(tr, old, name) : old),
         },
         props: { decorations: (state) => key.getState(state) },
       }),

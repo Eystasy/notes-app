@@ -6,7 +6,7 @@
 // - install 时 skipWaiting、activate 时删旧缓存并 claim；页面侧还会主动
 //   registration.update() 并在 controllerchange 时刷新（见 main.tsx）。
 // 发新版时改 CACHE 版本号，旧缓存会在 activate 时清掉。
-var CACHE = 'notes-shell-v2'
+var CACHE = 'notes-shell-v3'
 var PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png']
 
 self.addEventListener('install', function (event) {

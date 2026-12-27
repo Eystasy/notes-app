@@ -19,8 +19,14 @@ if (command) {
   const server = createServer(handleHttp)
   // 畸形请求/握手一半就断开：直接关 socket，别让默认处理把进程带走
   server.on('clientError', (_error, socket) => socket.destroy())
+  const configuredPayloadMb = Number(process.env.WS_MAX_PAYLOAD_MB || 64)
+  const wsPayloadMb = Number.isFinite(configuredPayloadMb)
+    ? Math.min(128, Math.max(8, configuredPayloadMb))
+    : 64
   const ws = crossws({
-    serverOptions: { maxPayload: 8 * 1024 * 1024 },
+    // 大型 Yjs 文档首次连接会传输较大的状态更新；8MB 会导致 WebSocket 被动断开。
+    // 默认 64MB，可通过 WS_MAX_PAYLOAD_MB 在 8-128MB 范围调整。
+    serverOptions: { maxPayload: wsPayloadMb * 1024 * 1024 },
     hooks: {
       open(peer) {
         peer.context.client = hocuspocus.handleConnection(peer.websocket, peer.request)

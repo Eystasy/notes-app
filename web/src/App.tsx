@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
-import { api, boot, clearAuthStorage, login, wipeLocal, type Boot, type User } from './lib/api'
+import { api, boot, clearAuthStorage, configureServerOrigin, isNative, login, wipeLocal, type Boot, type User } from './lib/api'
 import { closeSocket } from './lib/sync'
 import { clearImageCache } from './lib/images'
 import { errorText } from './errors'
@@ -80,18 +80,24 @@ function AuthHead({ title, sub }: { title: string; sub: string }) {
 function Login({ onDone }: { onDone: () => Promise<void> }) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [serverAddress, setServerAddress] = useState(() => {
+    try { return localStorage.getItem('notes-server-origin') || 'https://ns.okkk.top' } catch { return 'https://ns.okkk.top' }
+  })
   return (
     <div className="auth-page"><form className="auth-card" onSubmit={async (e) => {
       e.preventDefault()
       const data = new FormData(e.currentTarget)
       setPending(true); setError('')
       try {
+        configureServerOrigin(serverAddress)
         await login(String(data.get('username')).trim(), String(data.get('password')))
         await onDone()
       } catch (err) { setError(errorText(err)) }
       setPending(false)
     }}>
       <AuthHead title="备忘录" sub="登录你的账号" />
+      {isNative && <label>服务器域名<input value={serverAddress} onChange={(e) => setServerAddress(e.target.value)}
+        autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://ns.okkk.top" enterKeyHint="next" required /></label>}
       <label>用户名<input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="输入用户名" enterKeyHint="next" required /></label>
       <label>密码<input name="password" type="password" autoComplete="current-password" placeholder="输入密码" enterKeyHint="go" required /></label>
       {error && <p className="danger" role="alert">{error}</p>}

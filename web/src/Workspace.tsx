@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { PageMenu } from './PageMenu'
 import { Shortcuts } from './lib/shortcuts'
@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import { iconSvg } from './lib/icons'
 import * as Y from 'yjs'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
+import type { EditorProps } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -22,6 +23,8 @@ import { jsonToMarkdown } from './lib/markdown'
 import { clearImageCache, prepareAndUpload } from './lib/images'
 import { SlashMenu } from './lib/slashMenu'
 import { SelectionMenu } from './SelectionMenu'
+import { EditorStats } from './EditorStats'
+import { StatusDot } from './StatusDot'
 import { CodeBlockWithBar } from './lib/codeBlock'
 import {
   buildTree, cascadeDeleteTargets, purgePlan, readInfo, restoreTargets,
@@ -33,18 +36,21 @@ import { errorText } from './errors'
 import { ChangePassword } from './App'
 import { Admin } from './Admin'
 
-function useDoc(userId: string, key: string, checkSession: () => void) {
+// trackSync=false 时不订阅同步事件：页面组件不必随每次同步重渲染
+function useDoc(userId: string, key: string, checkSession: () => void, trackSync = true) {
   const [opened, setOpened] = useState<(ReturnType<typeof openDoc> & { key: string }) | null>(null)
   const [synced, setSynced] = useState(false)
   useEffect(() => {
     const next = { ...openDoc(userId, key, checkSession), key }
     const update = () => setSynced(next.remote.isSynced && !next.remote.hasUnsyncedChanges)
-    next.remote.on('synced', update)
-    next.remote.on('unsyncedChanges', update)
-    next.remote.on('status', update)
+    if (trackSync) {
+      next.remote.on('synced', update)
+      next.remote.on('unsyncedChanges', update)
+      next.remote.on('status', update)
+    }
     setOpened(next); setSynced(false)
     return next.close
-  }, [userId, key, checkSession])
+  }, [userId, key, checkSession, trackSync])
   return { opened: opened?.key === key ? opened : null, synced }
 }
 
@@ -78,9 +84,58 @@ const clampSide = (w: number) => Math.min(480, Math.max(200, Math.round(w)))
 
 interface PrefetchState { running: boolean; done: number; total: number; failed: number; error?: boolean }
 
-export function Workspace({ user, offline, checkSession, logout }: Props) {
-  const [view, setView] = useState<View>({ name: 'list' })
+export function Workspace({ user, offline: initialOffline, checkSession, logout }: Props) {
+  const [networkOnline, setNetworkOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine)
+  useEffect(() => {
+    const online = () => setNetworkOnline(true)
+    const offlineEvent = () => setNetworkOnline(false)
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offlineEvent)
+    return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offlineEvent) }
+  }, [])
+  const offline = initialOffline || !networkOnline
+  // 记住正在看的页面：应用被系统回收或网页更新刷新后回到原处，而不是页面列表
+  const viewKey = `notes:view:${user.id}`
+  const [view, setView] = useState<View>(() => {
+    try {
+      const id = localStorage.getItem(viewKey)
+      // restoring 还在，说明上次恢复后 15 秒内又退出了：这次不恢复，避免反复崩
+      const failed = localStorage.getItem(`${viewKey}:restoring`)
+      localStorage.removeItem(`${viewKey}:restoring`)
+      if (id && !failed) {
+        localStorage.setItem(`${viewKey}:restoring`, '1')
+        return { name: 'page', id }
+      }
+    } catch { /* 存储不可用时从列表开始 */ }
+    return { name: 'list' }
+  })
+  useEffect(() => {
+    try {
+      if (view.name === 'page') localStorage.setItem(viewKey, view.id)
+      else localStorage.removeItem(viewKey)
+    } catch { /* 只影响下次启动 */ }
+  }, [view, viewKey])
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try { localStorage.removeItem(`${viewKey}:restoring`) } catch { /* 忽略 */ }
+    }, 15_000)
+    return () => clearTimeout(timer)
+  }, [viewKey])
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('notes-theme')
+      if (saved === 'light' || saved === 'dark') return saved
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    } catch { return 'light' }
+  })
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try { localStorage.setItem('notes-theme', theme) } catch { /* 本次会话仍可切换 */ }
+  }, [theme])
   const { opened, synced } = useDoc(user.id, 'workspace', checkSession)
+  // “正在连接”只在首次同步前显示，之后的状态看圆点
+  const [connected, setConnected] = useState(false)
+  useEffect(() => { if (synced) setConnected(true) }, [synced])
   const [, redraw] = useState(0)
   const pages = opened?.doc.getMap<Y.Map<any>>('pages')
   const pagesRef = useRef(pages)
@@ -155,30 +210,6 @@ export function Workspace({ user, offline, checkSession, logout }: Props) {
     }
   }, [])
 
-  // ---- iOS：从屏幕左缘右滑返回列表 ----
-  useEffect(() => {
-    if (Capacitor.getPlatform() !== 'ios') return
-    let start: { x: number; y: number } | null = null
-    const down = (e: TouchEvent) => {
-      const t = e.touches[0]
-      start = e.touches.length === 1 && t.clientX < 28 ? { x: t.clientX, y: t.clientY } : null
-    }
-    const up = (e: TouchEvent) => {
-      const t = e.changedTouches[0]
-      if (start && t.clientX - start.x > 70 && Math.abs(t.clientY - start.y) < 60) {
-        (document.activeElement as HTMLElement | null)?.blur()
-        setView({ name: 'list' })
-      }
-      start = null
-    }
-    document.addEventListener('touchstart', down, { passive: true })
-    document.addEventListener('touchend', up, { passive: true })
-    return () => {
-      document.removeEventListener('touchstart', down)
-      document.removeEventListener('touchend', up)
-    }
-  }, [])
-
   // ---- 页面数据与树结构 ----
   const infos = new Map<string, PageInfo>()
   pages?.forEach((p, id) => infos.set(id, readInfo(id, p)))
@@ -207,8 +238,8 @@ export function Workspace({ user, offline, checkSession, logout }: Props) {
       state.timer = undefined
       pagesRef.current?.get(id)?.set('updatedAt', state.last)
     }
-    if (now - state.last > 3000) apply()
-    else if (!state.timer) state.timer = setTimeout(apply, 3000 - (now - state.last))
+    if (now - state.last > 10_000) apply()
+    else if (!state.timer) state.timer = setTimeout(apply, 10_000 - (now - state.last))
   }
 
   // ---- 页面操作 ----
@@ -417,13 +448,17 @@ export function Workspace({ user, offline, checkSession, logout }: Props) {
       }) : []
       if (stale.length === 0) return
       setSearching(true)
-      const entries = await Promise.all(stale.map(async (entry) => {
-        const [id, updatedAt] = entry.split(':')
-        try {
-          const local = await readLocalPage(user.id, id)
-          return local ? [id, { text: local.text, updatedAt: Number(updatedAt) }] as const : null
-        } catch { return null }
-      }))
+      // 每次只展开两页：一次性把所有大页面读进内存会顶爆手机
+      const entries: (readonly [string, { text: string; updatedAt: number }] | null)[] = []
+      for (let i = 0; i < stale.length && !cancelled; i += 2) {
+        entries.push(...await Promise.all(stale.slice(i, i + 2).map(async (entry) => {
+          const [id, updatedAt] = entry.split(':')
+          try {
+            const local = await readLocalPage(user.id, id)
+            return local ? [id, { text: local.text, updatedAt: Number(updatedAt) }] as const : null
+          } catch { return null }
+        })))
+      }
       if (cancelled) return
       const next = { ...indexRef.current }
       for (const entry of entries) if (entry) next[entry[0]] = entry[1]
@@ -677,14 +712,20 @@ export function Workspace({ user, offline, checkSession, logout }: Props) {
       <main>
         <header>
           <button className="side-toggle open-side" aria-label="展开侧栏" title="展开侧栏（Ctrl+\\）" onClick={() => setSideHidden(false)}><Icon name="sidebar" /></button>
-          <button className="back" aria-label="返回" onClick={() => setView({ name: 'list' })}><Icon name="chevron" />页面</button>
+          <button className="back" aria-label="返回" onClick={() => setView({ name: 'list' })}>‹ 返回</button>
           <span className="crumb">
             {current && ancestorsOf(current).map((a) => (
               <span key={a.id}><button onClick={() => openPage(a.id)}>{a.title || '新页面'}</button><span className="sep">/</span></span>
             ))}
             {current ? current.title || '新页面' : view.name === 'trash' ? '回收站' : view.name === 'admin' ? '用户管理' : view.name === 'account' ? '设置' : ''}
           </span>
-          {(offline || !synced) && <span className="pill" role="status">{offline ? '离线' : '正在连接…'}</span>}
+          {(offline || !connected) && <span className="pill" role="status">{offline ? '离线' : '正在连接…'}</span>}
+          {view.name !== 'page' && opened && <StatusDot opened={opened} offline={offline} />}
+          <button className="theme-toggle" type="button" title={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+            aria-label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+            onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}>
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
           <div className="header-actions" ref={setHeaderSlot} />
         </header>
         {view.name === 'account' && (
@@ -739,6 +780,7 @@ export function Workspace({ user, offline, checkSession, logout }: Props) {
             canIndent={siblingsOf(current).findIndex((p) => p.id === current.id) > 0}
             canOutdent={effectiveParent(current) !== null}
             checkSession={checkSession}
+            offline={offline}
             onNavigate={openPage}
             onCreateChild={() => create(current.id)}
             onMove={(dir) => move(current.id, dir)}
@@ -763,6 +805,7 @@ interface PageProps {
   canIndent: boolean
   canOutdent: boolean
   checkSession: () => void
+  offline: boolean
   onNavigate: (id: string) => void
   onCreateChild: () => void
   onMove: (dir: -1 | 1) => void
@@ -775,7 +818,14 @@ interface PageProps {
 function Page(props: PageProps) {
   const { userId, info, checkSession, meta } = props
   const exportRef = useRef<() => void>(() => {})
-  const { opened, synced } = useDoc(userId, `page/${info.id}`, checkSession)
+  const { opened } = useDoc(userId, `page/${info.id}`, checkSession, false)
+  // 传给编辑器的属性保持引用稳定，memo 才能挡住无关的重渲染
+  const latest = useRef(props)
+  latest.current = props
+  const onTouch = useCallback(() => latest.current.onTouch(), [])
+  const onCreateChild = useCallback(() => latest.current.onCreateChild(), [])
+  const titleRef = useRef(info.title)
+  titleRef.current = info.title
 
   function act(action: string) {
     if (action === 'child') props.onCreateChild()
@@ -791,7 +841,7 @@ function Page(props: PageProps) {
     <article className="doc">
       {props.headerSlot && createPortal(
         <>
-          {!synced && <span className="pill" role="status">同步中</span>}
+          {opened && <StatusDot opened={opened} offline={props.offline} />}
           <select className="page-menu" aria-label="页面操作" title="页面操作" value="" onChange={(e) => act(e.target.value)}>
             <option value="" disabled>•••</option>
             <option value="child">新建子页面</option>
@@ -805,13 +855,15 @@ function Page(props: PageProps) {
         </>, props.headerSlot)}
       <input className="title" autoFocus={!info.title} aria-label="页面标题" placeholder="新页面" value={info.title}
         onChange={(e) => { meta.set('title', e.target.value); props.onTouch() }} />
-      {opened && <Editor doc={opened.doc} title={info.title} onTouch={props.onTouch} onCreateChild={props.onCreateChild} exportRef={exportRef} />}
+      {opened && <Editor doc={opened.doc} titleRef={titleRef} onTouch={onTouch} onCreateChild={onCreateChild}
+        exportRef={exportRef} headerSlot={props.headerSlot} />}
     </article>
   )
 }
 
-function Editor({ doc, title, onTouch, onCreateChild, exportRef }: {
-  doc: Y.Doc; title: string; onTouch: () => void; onCreateChild: () => void; exportRef: RefObject<() => void>
+const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exportRef, headerSlot }: {
+  doc: Y.Doc; titleRef: RefObject<string>; onTouch: () => void; onCreateChild: () => void; exportRef: RefObject<() => void>
+  headerSlot: HTMLElement | null
 }) {
   const createChildRef = useRef(onCreateChild)
   createChildRef.current = onCreateChild
@@ -824,14 +876,8 @@ function Editor({ doc, title, onTouch, onCreateChild, exportRef }: {
   const addBlockRef = useRef<() => void>(() => {})
   const insertRef = useRef<(files: File[], pos?: number) => Promise<void>>(async () => {})
 
-  const editor = useEditor({
-    enableContentCheck: true,
-    onContentError: ({ editor, disableCollaboration }) => {
-      disableCollaboration()
-      editor.setEditable(false, false)
-      alert('这个页面含有当前版本不支持的内容，请更新应用。')
-    },
-    extensions: [
+  // 扩展和 editorProps 必须保持同一引用，否则每次渲染 Tiptap 都会重设编辑器选项
+  const extensions = useMemo(() => [
       StarterKit.configure({ undoRedo: false, codeBlock: false }),
       CodeBlockWithBar,
       Shortcuts,
@@ -866,8 +912,8 @@ function Editor({ doc, title, onTouch, onCreateChild, exportRef }: {
         },
       }),
       Collaboration.configure({ document: doc }),
-    ],
-    editorProps: {
+  ], [doc])
+  const editorProps = useMemo<EditorProps>(() => ({
       handlePaste: (_view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'))
         if (files.length === 0) return false
@@ -884,7 +930,16 @@ function Editor({ doc, title, onTouch, onCreateChild, exportRef }: {
         void insertRef.current(files, pos)
         return true
       },
+    }), [])
+  const editor = useEditor({
+    enableContentCheck: true,
+    onContentError: ({ editor, disableCollaboration }) => {
+      disableCollaboration()
+      editor.setEditable(false, false)
+      alert('这个页面含有当前版本不支持的内容，请更新应用。')
     },
+    extensions,
+    editorProps,
     onUpdate: () => touchRef.current(),
   })
   const inTask = useEditorState({ editor, selector: ({ editor }) => editor?.isActive('taskItem') })
@@ -962,10 +1017,11 @@ function Editor({ doc, title, onTouch, onCreateChild, exportRef }: {
 
   function exportMarkdown() {
     if (!editor) return
-    const name = (title.trim() || '未命名').replace(/[\\/:*?"<>|]/g, '-')
+    const title = titleRef.current.trim() || '未命名'
+    const name = title.replace(/[\\/:*?"<>|]/g, '-')
     // getJSON 的 JSONContent 与 markdown.ts 的 MdNode 结构相同，仅 type 字段可选性不同
     const json = editor.getJSON() as Parameters<typeof jsonToMarkdown>[0]
-    void saveText(`${name}.md`, jsonToMarkdown(json, title.trim() || '未命名'))
+    void saveText(`${name}.md`, jsonToMarkdown(json, title))
   }
 
   function hideKeyboard() {
@@ -996,11 +1052,12 @@ function Editor({ doc, title, onTouch, onCreateChild, exportRef }: {
           ))}
         </div>
       )}
+      {headerSlot && createPortal(<EditorStats editor={editor} />, headerSlot)}
       <SelectionMenu editor={editor} />
       <EditorContent editor={editor} />
     </>
   )
-}
+})
 
 function AccountSettings({ user, offline, orderedPages, checkSession, logout }:
   { user: User; offline: boolean; orderedPages: PageInfo[]; checkSession: () => void; logout: () => void }) {

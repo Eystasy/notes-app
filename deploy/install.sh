@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# Notes v5 一键安装器（Debian/Ubuntu；需 root）
+set -Eeuo pipefail
+
+REPO="https://github.com/Eystasy/notes-app.git"
+BRANCH="main"
+APP_DIR="/opt/notes"
+WEB_DIR="/var/www/notes"
+DB_DIR="/var/lib/notes"
+DOMAIN=""
+CF_API_TOKEN=""
+PROXY="caddy"
+INSTALL_WEB="false"
+TLS_MODE="http"
+
+say() { printf '\n\033[1;36m[Notes] %s\033[0m\n' "$*"; }
+fail() { printf '\n\033[1;31m错误：%s\033[0m\n' "$*" >&2; exit 1; }
+ask_choice() {
+  local prompt="$1"; shift
+  while true; do
+    read -r -p "$prompt" choice || return 1
+    local option
+    for option in "$@"; do
+      [[ "$choice" == "$option" ]] && { printf '%s' "$choice"; return 0; }
+    done
+    # 本函数在 $(...) 里调用，提示必须写到 stderr 才看得见
+    echo '选项无效，请重新输入。' >&2
+  done
+}
+
+[[ $EUID -eq 0 ]] || fail '请使用 root 运行：sudo bash install.sh'
+command -v apt-get >/dev/null || fail '当前安装器仅支持 Debian/Ubuntu（apt）。'
+
+cat <<'BANNER'
+ _   _       _            
+| \ | | ___ | |_ ___  ___ 
+|  \| |/ _ \| __/ _ \/ __|
+| |\  | (_) | ||  __/\__ \
+|_| \_|\___/ \__\___||___/
+
+Notes v5.0.0 一键部署
+BANNER
+
+say '选择 Web 服务管理方式'
+choice=$(ask_choice '1. Caddy（推荐）  2. Nginx  3. 其他/自行管理  0. 退出：' 0 1 2 3)
+[[ "$choice" != 0 ]] || exit 0
+case "$choice" in 1) PROXY=caddy ;; 2) PROXY=nginx ;; 3) PROXY=other ;; esac
+
+say '选择 TLS 验证方式'
+choice=$(ask_choice '1. 输入域名（HTTP 验证）  2. 输入 Cloudflare API Token（DNS 验证）  0. 退出：' 0 1 2)
+[[ "$choice" != 0 ]] || exit 0
+if [[ "$choice" == 1 ]]; then
+  read -r -p '请输入域名（例如 notes.example.com）：' DOMAIN
+  TLS_MODE=http
+else
+  read -r -s -p '请输入 Cloudflare API Token（需要 Zone:DNS:Edit 权限）：' CF_API_TOKEN; echo
+  [[ -n "$CF_API_TOKEN" ]] || fail 'Cloudflare API Token 不能为空。'
+  read -r -p '请输入已托管在 Cloudflare 的域名：' DOMAIN
+  TLS_MODE=dns
+fi
+DOMAIN=${DOMAIN,,}
+[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] || fail '域名格式不正确。'
+
+say '选择安装内容'
+choice=$(ask_choice '1. 仅部署服务端  2. 部署服务端 + 网页端  0. 退出：' 0 1 2)
+[[ "$choice" != 0 ]] || exit 0
+[[ "$choice" == 2 ]] && INSTALL_WEB=true
+
+say '安装系统依赖'
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl git sqlite3 build-essential python3
+if ! command -v node >/dev/null || [[ "$(node -p 'Number(process.versions.node.split(".")[0])')" -lt 22 ]]; then
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  apt-get install -y nodejs
+fi
+
+say '下载 Notes 源码'
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+git clone --depth 1 --branch "$BRANCH" "$REPO" "$TMP_DIR/source" || fail '下载源码失败，请检查 GitHub 访问和仓库可见性。'
+mkdir -p "$APP_DIR" "$DB_DIR"
+cp -a "$TMP_DIR/source/server" "$APP_DIR/"
+cp -a "$TMP_DIR/source/deploy" "$APP_DIR/"
+if [[ "$INSTALL_WEB" == true ]]; then cp -a "$TMP_DIR/source/web" "$APP_DIR/"; fi
+
+say '构建服务端'
+cd "$APP_DIR/server"
+npm ci
+npm run build
+install -m 755 dist/server.mjs "$APP_DIR/server.mjs"
+
+if [[ "$INSTALL_WEB" == true ]]; then
+  say '构建网页端'
+  cd "$APP_DIR/web"
+  npm ci
+  npm run build
+  install -d -o root -g root "$WEB_DIR"
+  cp -a dist/. "$WEB_DIR/"
+fi
+
+say '创建服务账户和 systemd 服务'
+getent group notes >/dev/null || groupadd --system notes
+id notes >/dev/null 2>&1 || useradd --system --gid notes --home-dir "$DB_DIR" --shell /usr/sbin/nologin notes
+chown -R root:root "$APP_DIR"
+chown -R notes:notes "$DB_DIR"
+chmod 700 "$DB_DIR"
+cat > /etc/systemd/system/notes.service <<SERVICE
+[Unit]
+Description=Notes v5 sync server
+After=network.target
+[Service]
+Type=simple
+User=notes
+Group=notes
+WorkingDirectory=$APP_DIR
+Environment=NODE_ENV=production
+Environment=DB_PATH=$DB_DIR/db.sqlite
+Environment=PORT=1234
+Environment=PUBLIC_ORIGIN=https://$DOMAIN
+Environment=WS_MAX_PAYLOAD_MB=64
+ExecStart=/usr/bin/node $APP_DIR/server.mjs
+Restart=on-failure
+RestartSec=3
+MemoryMax=1G
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=$DB_DIR
+[Install]
+WantedBy=multi-user.target
+SERVICE
+
+say '创建默认超级管理员'
+ADMIN_USER=admin
+if [[ ! -f "$DB_DIR/db.sqlite" ]]; then
+  umask 077
+  runuser -u notes -- env DB_PATH="$DB_DIR/db.sqlite" node "$APP_DIR/server.mjs" create-admin "$ADMIN_USER" | tee /root/notes-admin-credentials.txt
+  umask 022
+else
+  echo '检测到已有数据库，跳过创建管理员，避免覆盖现有账号。'
+fi
+
+say '配置反向代理'
+if [[ "$PROXY" == caddy ]]; then
+  if ! command -v caddy >/dev/null; then
+    apt-get install -y debian-keyring debian-archive-keyring apt-transport-https gnupg
+    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+    apt-get update && apt-get install -y caddy
+  fi
+  if [[ "$TLS_MODE" == dns ]]; then
+    if ! caddy list-modules | grep -q '^dns.providers.cloudflare'; then
+      # Debian 12 自带 Go 版本可能过旧；使用 go.dev 当前稳定版构建 Cloudflare DNS 模块。
+      GO_ARCH=$(dpkg --print-architecture)
+      case "$GO_ARCH" in amd64|arm64) ;; *) fail "不支持的 Go 架构：$GO_ARCH" ;; esac
+      GO_VERSION=$(python3 -c "import json,urllib.request; print(json.load(urllib.request.urlopen('https://go.dev/dl/?mode=json'))[0]['version'])")
+      curl -fsSL "https://go.dev/dl/${GO_VERSION}.linux-${GO_ARCH}.tar.gz" -o "$TMP_DIR/go.tar.gz"
+      rm -rf /usr/local/go
+      tar -C /usr/local -xzf "$TMP_DIR/go.tar.gz"
+      export PATH="/usr/local/go/bin:/root/go/bin:$PATH"
+      go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
+      # 保留原二进制备份
+      (cd "$TMP_DIR" && "$(go env GOPATH)/bin/xcaddy" build --with github.com/caddy-dns/cloudflare)
+      cp -a /usr/bin/caddy "/usr/bin/caddy.bak-$(date +%s)"
+      install -m 755 "$TMP_DIR/caddy" /usr/bin/caddy
+      apt-mark hold caddy || true
+    fi
+    install -d -m 755 /etc/caddy
+    printf 'CF_API_TOKEN=%q\n' "$CF_API_TOKEN" > /etc/caddy/cloudflare.env
+    chmod 600 /etc/caddy/cloudflare.env
+    mkdir -p /etc/systemd/system/caddy.service.d
+    cat > /etc/systemd/system/caddy.service.d/cloudflare.conf <<'DROPIN'
+[Service]
+EnvironmentFile=/etc/caddy/cloudflare.env
+DROPIN
+    TLS_LINE=$'  tls {\n    dns cloudflare {env.CF_API_TOKEN}\n  }'
+  else TLS_LINE=''; fi
+  # 只写本项目的站点文件，不覆盖服务器上已有的其他站点
+  install -d -m 755 /etc/caddy/conf.d
+  touch /etc/caddy/Caddyfile
+  cp -a /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-$(date +%s)"
+  grep -Eq '^[[:space:]]*import[[:space:]]+(/etc/caddy/)?conf\.d/' /etc/caddy/Caddyfile ||
+    printf '\nimport conf.d/*.caddy\n' >> /etc/caddy/Caddyfile
+  SITE=/etc/caddy/conf.d/notes.caddy
+  [[ ! -f "$SITE" ]] || cp -a "$SITE" "$SITE.bak-$(date +%s)"
+  cat > "$SITE" <<CADDY
+$DOMAIN {
+  encode zstd gzip
+  request_body {
+    max_size 12MB
+  }
+$TLS_LINE
+  handle /api/* {
+    reverse_proxy 127.0.0.1:1234
+  }
+  handle /collab {
+    reverse_proxy 127.0.0.1:1234
+  }
+CADDY
+  if [[ "$INSTALL_WEB" == true ]]; then
+    cat >> "$SITE" <<CADDY
+  handle {
+    root * $WEB_DIR
+    @fresh path / /sw.js /index.html /manifest.webmanifest
+    header @fresh Cache-Control "no-cache"
+    try_files {path} /index.html
+    file_server
+  }
+CADDY
+  else
+    printf '  handle {\n    respond \"Notes API server is running\" 200\n  }\n' >> "$SITE"
+  fi
+  echo '}' >> "$SITE"
+  CF_API_TOKEN="$CF_API_TOKEN" caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile ||
+    fail "Caddy 配置校验失败（域名是否已在别处配置？），请检查 $SITE"
+  systemctl enable caddy
+elif [[ "$PROXY" == nginx ]]; then
+  apt-get install -y nginx
+  if [[ "$TLS_MODE" == dns ]]; then
+    apt-get install -y certbot python3-certbot-dns-cloudflare
+    install -d -m 700 /etc/letsencrypt
+    printf 'dns_cloudflare_api_token = %s\n' "$CF_API_TOKEN" > /etc/letsencrypt/cloudflare.ini
+    chmod 600 /etc/letsencrypt/cloudflare.ini
+    certbot certonly --non-interactive --agree-tos --register-unsafely-without-email --dns-cloudflare --dns-cloudflare-credentials /etc/letsencrypt/cloudflare.ini -d "$DOMAIN"
+  else
+    apt-get install -y certbot python3-certbot-nginx
+  fi
+  NGINX_TLS=''
+  if [[ "$TLS_MODE" == dns ]]; then
+    NGINX_TLS="listen 443 ssl; ssl_certificate /etc/letsencrypt/live/$DOMAIN/fullchain.pem; ssl_certificate_key /etc/letsencrypt/live/$DOMAIN/privkey.pem;"
+  fi
+  cat > /etc/nginx/sites-available/notes <<NGINX
+server {
+  listen 80;
+  $NGINX_TLS
+  server_name $DOMAIN;
+  client_max_body_size 12m;
+  location /api/ { proxy_pass http://127.0.0.1:1234; proxy_set_header Host \$host; proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for; }
+  location /collab { proxy_pass http://127.0.0.1:1234; proxy_http_version 1.1; proxy_set_header Upgrade \$http_upgrade; proxy_set_header Connection "upgrade"; proxy_set_header Host \$host; proxy_read_timeout 3600s; }
+NGINX
+  if [[ "$INSTALL_WEB" == true ]]; then
+    cat >> /etc/nginx/sites-available/notes <<NGINX
+  location / { root $WEB_DIR; try_files \$uri \$uri/ /index.html; }
+NGINX
+  else echo '  location / { return 200 "Notes API server is running\\n"; }' >> /etc/nginx/sites-available/notes; fi
+  echo '}' >> /etc/nginx/sites-available/notes
+  ln -sfn /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
+  rm -f /etc/nginx/sites-enabled/default
+  nginx -t
+  if [[ "$TLS_MODE" == http ]]; then certbot --nginx --non-interactive --agree-tos --register-unsafely-without-email -d "$DOMAIN"; fi
+  systemctl enable nginx
+else
+  echo '已选择自行管理反向代理。请将 /api/* 和 /collab 反代到 127.0.0.1:1234，并配置 WebSocket Upgrade。'
+fi
+
+systemctl daemon-reload
+systemctl enable notes
+# 重复运行时也要重启，让新构建的服务端生效
+systemctl restart notes
+if [[ "$PROXY" == caddy ]]; then systemctl restart caddy; elif [[ "$PROXY" == nginx ]]; then systemctl restart nginx; fi
+
+say '安装完成'
+echo "域名：https://$DOMAIN"
+echo '服务端口：127.0.0.1:1234'
+echo '管理员用户名：admin'
+if [[ -f /root/notes-admin-credentials.txt ]]; then echo '管理员临时密码已保存到 /root/notes-admin-credentials.txt（仅 root 可读），首次登录必须修改。'; fi
+echo '检查服务：systemctl status notes --no-pager'
+echo '健康检查：curl -fsS https://域名/api/health'
+echo '重要：请确认域名 DNS 已指向本服务器，并在防火墙开放 80/443。'
