@@ -1,0 +1,39 @@
+name: caddy
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/caddy.yml]
+permissions:
+  contents: write
+env:
+  CADDY_VERSION: v2.11.9
+  CF_PLUGIN_VERSION: v0.2.4
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.5
+      - name: build
+        run: |
+          mkdir out
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch "$(go env GOPATH)/bin/xcaddy" build "$CADDY_VERSION" \
+              --with "github.com/caddy-dns/cloudflare@$CF_PLUGIN_VERSION" --output "out/caddy-linux-$arch"
+            go version -m "out/caddy-linux-$arch" | grep caddy-dns/cloudflare
+          done
+          cd out && sha256sum caddy-linux-* > SHA256SUMS
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view caddy-cloudflare >/dev/null 2>&1 ||
+            gh release create caddy-cloudflare --latest=false --target "$GITHUB_SHA" \
+              --title "Caddy + Cloudflare DNS" --notes "install.sh 使用的预编译 Caddy"
+          gh release upload caddy-cloudflare out/* --clobber

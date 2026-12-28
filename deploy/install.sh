@@ -4,6 +4,7 @@ set -Eeuo pipefail
 
 REPO="https://github.com/Eystasy/notes-app.git"
 BRANCH="main"
+CADDY_RELEASE="https://github.com/Eystasy/notes-app/releases/download/caddy-cloudflare"
 APP_DIR="/opt/notes"
 WEB_DIR="/var/www/notes"
 DB_DIR="/var/lib/notes"
@@ -152,17 +153,27 @@ if [[ "$PROXY" == caddy ]]; then
   fi
   if [[ "$TLS_MODE" == dns ]]; then
     if ! caddy list-modules | grep -q '^dns.providers.cloudflare'; then
-      # Debian 12 自带 Go 版本可能过旧；使用 go.dev 当前稳定版构建 Cloudflare DNS 模块。
-      GO_ARCH=$(dpkg --print-architecture)
-      case "$GO_ARCH" in amd64|arm64) ;; *) fail "不支持的 Go 架构：$GO_ARCH" ;; esac
-      GO_VERSION=$(python3 -c "import json,urllib.request; print(json.load(urllib.request.urlopen('https://go.dev/dl/?mode=json'))[0]['version'])")
-      curl -fsSL "https://go.dev/dl/${GO_VERSION}.linux-${GO_ARCH}.tar.gz" -o "$TMP_DIR/go.tar.gz"
-      rm -rf /usr/local/go
-      tar -C /usr/local -xzf "$TMP_DIR/go.tar.gz"
-      export PATH="/usr/local/go/bin:/root/go/bin:$PATH"
-      go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
+      ARCH=$(dpkg --print-architecture)
+      case "$ARCH" in amd64|arm64) ;; *) fail "不支持的架构：$ARCH" ;; esac
+      # 优先下载 GitHub Actions 编译好的版本（.github/workflows/caddy.yml）
+      if curl -fsSL "$CADDY_RELEASE/caddy-linux-$ARCH" -o "$TMP_DIR/caddy-linux-$ARCH" &&
+         curl -fsSL "$CADDY_RELEASE/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS" &&
+         (cd "$TMP_DIR" && sha256sum --check --ignore-missing --status SHA256SUMS); then
+        mv "$TMP_DIR/caddy-linux-$ARCH" "$TMP_DIR/caddy"
+      else
+        say '下载预编译 Caddy 失败，改为本机编译（需要十几分钟）'
+        # Debian 12 自带 Go 版本可能过旧；使用 go.dev 当前稳定版构建 Cloudflare DNS 模块。
+        GO_ARCH=$ARCH
+        case "$GO_ARCH" in amd64|arm64) ;; *) fail "不支持的 Go 架构：$GO_ARCH" ;; esac
+        GO_VERSION=$(python3 -c "import json,urllib.request; print(json.load(urllib.request.urlopen('https://go.dev/dl/?mode=json'))[0]['version'])")
+        curl -fsSL "https://go.dev/dl/${GO_VERSION}.linux-${GO_ARCH}.tar.gz" -o "$TMP_DIR/go.tar.gz"
+        rm -rf /usr/local/go
+        tar -C /usr/local -xzf "$TMP_DIR/go.tar.gz"
+        export PATH="/usr/local/go/bin:/root/go/bin:$PATH"
+        go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
+        (cd "$TMP_DIR" && "$(go env GOPATH)/bin/xcaddy" build --with github.com/caddy-dns/cloudflare)
+      fi
       # 保留原二进制备份
-      (cd "$TMP_DIR" && "$(go env GOPATH)/bin/xcaddy" build --with github.com/caddy-dns/cloudflare)
       cp -a /usr/bin/caddy "/usr/bin/caddy.bak-$(date +%s)"
       install -m 755 "$TMP_DIR/caddy" /usr/bin/caddy
       apt-mark hold caddy || true
