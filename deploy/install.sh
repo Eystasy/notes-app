@@ -354,7 +354,8 @@ if [[ "$PROXY" == caddy ]]; then
 [Service]
 EnvironmentFile=/etc/caddy/cloudflare.env
 DROPIN
-    TLS_LINE=$'  tls {\n    dns cloudflare {env.CF_API_TOKEN}\n  }'
+    # 部分服务器访问 8.8.8.8 超时，Caddy 的 DNS 自检会卡住：指定 1.1.1.1，等 30 秒后直接验证
+    TLS_LINE=$'  tls {\n    dns cloudflare {env.CF_API_TOKEN}\n    resolvers 1.1.1.1 1.0.0.1\n    propagation_delay 30s\n    propagation_timeout -1\n  }'
   else TLS_LINE=''; fi
   # 只写本项目的站点文件，不覆盖服务器上已有的其他站点
   install -d -m 755 /etc/caddy/conf.d
