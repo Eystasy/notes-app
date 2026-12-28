@@ -10,6 +10,7 @@ WEB_DIR="/var/www/notes"
 DB_DIR="/var/lib/notes"
 BACKUP_DIR="/var/backups/notes"
 NOTES_CMD="/usr/local/bin/notes"
+SERVICE_FILE="/etc/systemd/system/notes.service"
 DOMAIN=""
 CF_API_TOKEN=""
 PROXY="caddy"
@@ -145,6 +146,67 @@ show_accounts() {
   runuser -u notes -- env DB_PATH="$DB_DIR/db.sqlite" node "$APP_DIR/server.mjs" reset-admin "$name"
 }
 
+# 等服务通过健康检查，最多约 30 秒
+healthy() {
+  local port i
+  port=$(sed -n 's/^Environment=PORT=//p' "$SERVICE_FILE")
+  for ((i = 0; i < 30; i++)); do
+    curl -fsS --max-time 2 "http://127.0.0.1:${port:-1234}/api/health" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# 一键更新：只换服务端程序和网页，不改服务、反向代理、证书配置
+update_notes() {
+  say '一键更新'
+  [[ -f "$SERVICE_FILE" && -f "$APP_DIR/server.mjs" && -f "$DB_DIR/db.sqlite" ]] ||
+    fail '没有检测到已安装的 Notes，请先选 1-3 完整安装。'
+  command -v git >/dev/null && command -v npm >/dev/null || fail '缺少 git 或 npm，请走一遍完整安装。'
+  local web=false
+  [[ ! -f "$WEB_DIR/index.html" ]] || web=true
+  backup_notes
+
+  say '下载最新源码'
+  TMP_DIR=$(mktemp -d /var/tmp/notes-update.XXXXXX)
+  trap 'rm -rf "$TMP_DIR"' EXIT
+  local src="$TMP_DIR/source" old="$TMP_DIR/old"
+  git clone --depth 1 --branch "$BRANCH" "$REPO" "$src" || fail '下载源码失败，线上版本未改动。'
+
+  # 全部构建成功后才替换线上文件
+  say '构建服务端'
+  (cd "$src/server" && npm ci && npm run build) || fail '服务端构建失败，线上版本未改动。'
+  if [[ "$web" == true ]]; then
+    say '构建网页端'
+    (cd "$src/web" && npm ci && npm run build) || fail '网页端构建失败，线上版本未改动。'
+  fi
+
+  say '替换文件并重启'
+  mkdir "$old"
+  cp -a "$APP_DIR/server.mjs" "$old/server.mjs"
+  [[ "$web" != true ]] || cp -a "$WEB_DIR" "$old/web"
+  if ! { install -m 755 "$src/server/dist/server.mjs" "$APP_DIR/server.mjs" &&
+         { [[ "$web" != true ]] || cp -r "$src/web/dist/." "$WEB_DIR/"; } &&
+         systemctl restart notes && healthy; }; then
+    say '新版本启动失败，换回旧版本'
+    install -m 755 "$old/server.mjs" "$APP_DIR/server.mjs"
+    if [[ "$web" == true ]]; then
+      rm -rf "$WEB_DIR"
+      cp -a "$old/web" "$WEB_DIR"
+    fi
+    systemctl restart notes && healthy || fail '旧版本也没有启动成功，请查看：journalctl -u notes -n 80'
+    fail '更新失败，已换回旧版本。原因请查看：journalctl -u notes -n 80'
+  fi
+
+  # 同步维护脚本；每日备份装过的话一并更新
+  cp -r "$src/deploy/." "$APP_DIR/deploy/"
+  local f
+  for f in backup.sh restore.sh; do
+    [[ ! -f "$APP_DIR/$f" ]] || install -m 644 "$src/deploy/$f" "$APP_DIR/$f"
+  done
+  say "更新完成：版本 $(node -p "require('$src/server/package.json').version")"
+}
+
 # 创建快捷命令：以后输入 notes 打开本菜单。不覆盖别人的同名文件
 install_command() {
   if [[ -e "$NOTES_CMD" ]] && ! grep -q 'Eystasy/notes-app' "$NOTES_CMD"; then
@@ -222,12 +284,13 @@ Notes v5.0.0 一键部署
 BANNER
 
 say '选择操作（安装请选 Web 服务管理方式）'
-choice=$(ask_choice $'  1. Caddy（推荐）\n  2. Nginx\n  3. 其他/自行管理\n  4. 卸载 Notes\n  5. 备份数据库\n  6. 恢复数据库\n  7. 查看账号密码\n  0. 退出\n请输入编号：' 0 1 2 3 4 5 6 7)
+choice=$(ask_choice $'  1. Caddy（推荐）\n  2. Nginx\n  3. 其他/自行管理\n  4. 卸载 Notes\n  5. 备份数据库\n  6. 恢复数据库\n  7. 查看账号密码\n  8. 一键更新（沿用现有配置）\n  0. 退出\n请输入编号：' 0 1 2 3 4 5 6 7 8)
 [[ "$choice" != 0 ]] || exit 0
 if [[ "$choice" == 4 ]]; then uninstall_notes; exit 0; fi
 if [[ "$choice" == 5 ]]; then backup_notes; install_command; exit 0; fi
 if [[ "$choice" == 6 ]]; then restore_notes; install_command; exit 0; fi
 if [[ "$choice" == 7 ]]; then show_accounts; install_command; exit 0; fi
+if [[ "$choice" == 8 ]]; then update_notes; install_command; exit 0; fi
 case "$choice" in 1) PROXY=caddy ;; 2) PROXY=nginx ;; 3) PROXY=other ;; esac
 
 say '选择 TLS 验证方式'
