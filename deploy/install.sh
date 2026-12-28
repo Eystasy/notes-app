@@ -141,7 +141,7 @@ Notes v5.0.0 一键部署
 BANNER
 
 say '选择操作（安装请选 Web 服务管理方式）'
-choice=$(ask_choice '1. Caddy（推荐）  2. Nginx  3. 其他/自行管理  4. 卸载 Notes  5. 备份数据库  6. 恢复数据库  0. 退出：' 0 1 2 3 4 5 6)
+choice=$(ask_choice $'  1. Caddy（推荐）\n  2. Nginx\n  3. 其他/自行管理\n  4. 卸载 Notes\n  5. 备份数据库\n  6. 恢复数据库\n  0. 退出\n请输入编号：' 0 1 2 3 4 5 6)
 [[ "$choice" != 0 ]] || exit 0
 if [[ "$choice" == 4 ]]; then uninstall_notes; exit 0; fi
 if [[ "$choice" == 5 ]]; then backup_notes; install_command; exit 0; fi
@@ -149,7 +149,7 @@ if [[ "$choice" == 6 ]]; then restore_notes; install_command; exit 0; fi
 case "$choice" in 1) PROXY=caddy ;; 2) PROXY=nginx ;; 3) PROXY=other ;; esac
 
 say '选择 TLS 验证方式'
-choice=$(ask_choice '1. 输入域名（HTTP 验证）  2. 输入 Cloudflare API Token（DNS 验证）  0. 退出：' 0 1 2)
+choice=$(ask_choice $'  1. 输入域名（HTTP 验证）\n  2. 输入 Cloudflare API Token（DNS 验证）\n  0. 退出\n请输入编号：' 0 1 2)
 [[ "$choice" != 0 ]] || exit 0
 if [[ "$choice" == 1 ]]; then
   read -r -p '请输入域名（例如 notes.example.com）：' DOMAIN
@@ -164,7 +164,7 @@ DOMAIN=${DOMAIN,,}
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] || fail '域名格式不正确。'
 
 say '选择安装内容'
-choice=$(ask_choice '1. 仅部署服务端  2. 部署服务端 + 网页端  0. 退出：' 0 1 2)
+choice=$(ask_choice $'  1. 仅部署服务端\n  2. 部署服务端 + 网页端\n  0. 退出\n请输入编号：' 0 1 2)
 [[ "$choice" != 0 ]] || exit 0
 [[ "$choice" == 2 ]] && INSTALL_WEB=true
 
