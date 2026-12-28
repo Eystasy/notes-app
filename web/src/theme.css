@@ -494,3 +494,10 @@ header .sync-button { display: inline-flex; align-items: center; justify-content
 .ai-input button { align-self: flex-end; }
 .ai-settings label { display: block; margin-bottom: 12px; }
 @media (min-width: 900px) { body.ai-open main { margin-right: 360px; } }
+
+.sidebar .new-page, .sidebar .page-row, .sidebar .pages .show-all { justify-content: center; text-align: center; }
+.sidebar .pages .page-row { width: 100%; }
+.settings-back { display: block; margin-bottom: 12px; }
+.settings-tabs button { font-size: 16px; min-height: 40px; padding: 8px 18px; }
+.ai-settings select { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 8px; }

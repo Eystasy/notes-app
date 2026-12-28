@@ -4,26 +4,41 @@ db.exec('CREATE TABLE IF NOT EXISTS ai_config (id INTEGER PRIMARY KEY CHECK (id 
 
 export const aiConfig = () => db.prepare('SELECT base_url AS baseUrl, api_key AS apiKey, model FROM ai_config WHERE id = 1').get()
 
-export function saveAiConfig({ baseUrl, apiKey, model }) {
-  if (typeof baseUrl !== 'string' || !/^https?:\/\/[^\s]+$/.test(baseUrl) || typeof model !== 'string' || !model.trim() || typeof apiKey !== 'string') return false
+// 表单值整理；Key 留空时只在接口地址没变的情况下沿用已存的 Key，避免发给别的服务器
+export function resolveAi({ baseUrl, apiKey, model } = {}) {
+  if (typeof baseUrl !== 'string' || !/^https?:\/\/[^\s]+$/.test(baseUrl.trim()) || typeof apiKey !== 'string') return null
   const url = baseUrl.trim().replace(/\/+$/, '').replace(/\/v1$/, '')
   const old = aiConfig()
-  // 换了接口地址就不沿用旧 Key，避免发给别的服务器
   const key = apiKey.trim() || (old?.baseUrl === url ? old.apiKey : '')
-  db.prepare('INSERT OR REPLACE INTO ai_config (id, base_url, api_key, model) VALUES (1,?,?,?)').run(url, key, model.trim())
+  return { baseUrl: url, apiKey: key, model: typeof model === 'string' ? model.trim() : '' }
+}
+
+export function saveAiConfig(input) {
+  const c = resolveAi(input)
+  if (!c?.model) return false
+  db.prepare('INSERT OR REPLACE INTO ai_config (id, base_url, api_key, model) VALUES (1,?,?,?)').run(c.baseUrl, c.apiKey, c.model)
   return true
 }
 
-export async function askAi({ baseUrl, apiKey, model }, system, messages) {
+const headersFor = (apiKey) => ({
+  'Content-Type': 'application/json', 'anthropic-version': '2023-06-01',
+  ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'x-api-key': apiKey } : {}),
+})
+
+export async function listModels({ baseUrl, apiKey }) {
+  const res = await fetch(`${baseUrl}/v1/models`, { redirect: 'error', signal: AbortSignal.timeout(25_000), headers: headersFor(apiKey) })
+  if (!res.ok) throw new Error(`upstream ${res.status}`)
+  const body = await res.json()
+  return [...new Set((body.data ?? body.models ?? []).map((m) => m?.id ?? m?.name).filter((v) => typeof v === 'string'))].sort()
+}
+
+export async function askAi({ baseUrl, apiKey, model }, system, messages, { maxTokens = 4096, timeout = 120_000 } = {}) {
   const res = await fetch(`${baseUrl}/v1/messages`, {
     method: 'POST',
     redirect: 'error',
-    signal: AbortSignal.timeout(120_000),
-    headers: {
-      'Content-Type': 'application/json', 'anthropic-version': '2023-06-01',
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}`, 'x-api-key': apiKey } : {}),
-    },
-    body: JSON.stringify({ model, system, messages, max_tokens: 4096, stream: false }),
+    signal: AbortSignal.timeout(timeout),
+    headers: headersFor(apiKey),
+    body: JSON.stringify({ model, system, messages, max_tokens: maxTokens, stream: false }),
   })
   if (!res.ok) throw new Error(`upstream ${res.status}`)
   if (!res.headers.get('content-type')?.includes('event-stream')) {

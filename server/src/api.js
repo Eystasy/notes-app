@@ -1,4 +1,4 @@
-import { aiConfig, saveAiConfig, askAi } from './ai.js'
+import { aiConfig, saveAiConfig, resolveAi, listModels, askAi } from './ai.js'
 import { randomUUID } from 'node:crypto'
 import { get, all, run } from './db.js'
 import * as auth from './auth.js'
@@ -372,6 +372,23 @@ async function route(req, res) {
     }
     const c = aiConfig()
     return send(res, 200, { baseUrl: c?.baseUrl ?? '', model: c?.model ?? '', hasKey: !!c?.apiKey })
+  }
+  if ((path === '/api/ai/models' || path === '/api/ai/test') && method === 'POST') {
+    if (me.role !== 'admin') fail(403, 'admin_only')
+    const config = resolveAi(await readJson(req))
+    const testing = path === '/api/ai/test'
+    if (!config || (testing && !config.model)) fail(400, 'bad_ai_config')
+    const started = Date.now()
+    let result
+    try {
+      result = testing
+        ? { text: (await askAi(config, '你在做连接测试，请用一句话回复。', [{ role: 'user', content: '你好' }], { maxTokens: 64, timeout: 25_000 })).slice(0, 200) }
+        : { models: await listModels(config) }
+    } catch (e) {
+      console.error('AI 检测失败:', e.message)
+      fail(502, 'ai_failed')
+    }
+    return send(res, 200, { ...result, ms: Date.now() - started })
   }
   if (path === '/api/ai/chat' && method === 'POST') {
     const { system, messages } = await readJson(req, 512 * 1024)

@@ -126,6 +126,25 @@ restore_notes() {
   DB_PATH="$DB_DIR/db.sqlite" bash "$script" "${files[$((choice - 1))]}"
 }
 
+show_accounts() {
+  say '账号与密码'
+  [[ -f "$DB_DIR/db.sqlite" ]] || fail '没有找到数据库，请先安装。'
+  echo '账号（用户名 | 角色 | 状态）：'
+  sqlite3 "$DB_DIR/db.sqlite" "SELECT username || ' | ' || CASE role WHEN 'admin' THEN '管理员' ELSE '用户' END || ' | ' || CASE WHEN disabled THEN '已停用' WHEN must_change THEN '待改密' ELSE '正常' END FROM users;"
+  if [[ -f /root/notes-admin-credentials.txt ]]; then
+    echo; echo '安装时的初始密码（改过密码后即失效）：'
+    cat /root/notes-admin-credentials.txt
+  fi
+  echo; echo '已修改过的密码只保存哈希值，无法查看，只能重置。'
+  local name
+  read -r -p '要重置哪个管理员的密码？输入用户名（直接回车跳过）：' name || return 0
+  [[ -n "$name" ]] || return 0
+  # reset-admin 会把账号设为管理员，所以这里只接受现有管理员
+  [[ "$name" =~ ^[A-Za-z0-9_.-]{3,32}$ && "$(sqlite3 "$DB_DIR/db.sqlite" "SELECT role FROM users WHERE username = '$name';")" == admin ]] ||
+    fail '没有这个管理员账号。普通用户的密码请在网页“用户管理”里重置。'
+  runuser -u notes -- env DB_PATH="$DB_DIR/db.sqlite" node "$APP_DIR/server.mjs" reset-admin "$name"
+}
+
 # 创建快捷命令：以后输入 notes 打开本菜单。不覆盖别人的同名文件
 install_command() {
   if [[ -e "$NOTES_CMD" ]] && ! grep -q 'Eystasy/notes-app' "$NOTES_CMD"; then
@@ -203,11 +222,12 @@ Notes v5.0.0 一键部署
 BANNER
 
 say '选择操作（安装请选 Web 服务管理方式）'
-choice=$(ask_choice $'  1. Caddy（推荐）\n  2. Nginx\n  3. 其他/自行管理\n  4. 卸载 Notes\n  5. 备份数据库\n  6. 恢复数据库\n  0. 退出\n请输入编号：' 0 1 2 3 4 5 6)
+choice=$(ask_choice $'  1. Caddy（推荐）\n  2. Nginx\n  3. 其他/自行管理\n  4. 卸载 Notes\n  5. 备份数据库\n  6. 恢复数据库\n  7. 查看账号密码\n  0. 退出\n请输入编号：' 0 1 2 3 4 5 6 7)
 [[ "$choice" != 0 ]] || exit 0
 if [[ "$choice" == 4 ]]; then uninstall_notes; exit 0; fi
 if [[ "$choice" == 5 ]]; then backup_notes; install_command; exit 0; fi
 if [[ "$choice" == 6 ]]; then restore_notes; install_command; exit 0; fi
+if [[ "$choice" == 7 ]]; then show_accounts; install_command; exit 0; fi
 case "$choice" in 1) PROXY=caddy ;; 2) PROXY=nginx ;; 3) PROXY=other ;; esac
 
 say '选择 TLS 验证方式'

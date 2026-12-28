@@ -673,9 +673,9 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
               {pages && alive.length === 0 && <p className="muted-note">还没有页面，点“新建页面”开始。</p>}
             </>
           )}
-        </div>
         <button className={`page-row ${view.name === 'trash' ? 'active' : ''}`}
           onClick={() => setView({ name: 'trash' })}><Icon name="trash" />回收站{trashRoots.length > 0 ? `（${trashRoots.length}）` : ''}</button>
+        </div>
         <button type="button" role="switch" className="theme-switch" aria-checked={theme === 'dark'} aria-label="深色模式"
           title={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
           onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}>
@@ -683,7 +683,7 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></svg>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
         </button>
-        <button className="page-row" onClick={() => setView({ name: 'account' })} aria-label={`账号设置（${user.username}）`}><Icon name="settings" />设置{user.role === 'admin' && <span className="badge">管理员</span>}</button>
+        <button className="page-row" onClick={() => setView({ name: 'account' })} aria-label={`账号设置（${user.username}）`}><Icon name="settings" />设置</button>
         {prefetchText && <p className="prefetch-status" role="status">{prefetchText}</p>}
       </nav>
       {menu && menuPage && !menuPage.deletedAt && (
@@ -734,7 +734,11 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
         </header>
         {view.name === 'account' && (
           <AccountSettings user={user} offline={offline} orderedPages={orderedAlive}
-            checkSession={checkSession} logout={logout} />
+            checkSession={checkSession} logout={logout} onHome={() => {
+              // 宽屏回到第一个页面；窄屏回到页面列表
+              if (!window.matchMedia('(max-width: 700px)').matches && orderedAlive[0]) openPage(orderedAlive[0].id)
+              else setView({ name: 'list' })
+            }} />
         )}
         {view.name === 'trash' && (
           <section className="doc">
@@ -1055,13 +1059,14 @@ const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exp
   )
 })
 
-function AccountSettings({ user, offline, orderedPages, checkSession, logout }:
-  { user: User; offline: boolean; orderedPages: PageInfo[]; checkSession: () => void; logout: () => void }) {
+function AccountSettings({ user, offline, orderedPages, checkSession, logout, onHome }:
+  { onHome: () => void; user: User; offline: boolean; orderedPages: PageInfo[]; checkSession: () => void; logout: () => void }) {
   const [sessions, setSessions] = useState<SessionRow[] | null>(null)
   const [usage, setUsage] = useState<ImageUsage | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState<'account' | 'users' | 'ai'>('account')
+  const back = <button type="button" className="settings-back" onClick={onHome}>‹ 返回首页</button>
   const tabs = user.role === 'admin' && (
     <div className="settings-tabs">
       <button type="button" aria-pressed={tab === 'account'} onClick={() => setTab('account')}>我的账号</button>
@@ -1124,14 +1129,15 @@ function AccountSettings({ user, offline, orderedPages, checkSession, logout }:
   }
 
   if (tab === 'ai' && user.role === 'admin') {
-    return <><div className="doc settings-head">{tabs}</div><AiSettings /></>
+    return <><div className="doc settings-head">{back}{tabs}</div><AiSettings /></>
   }
   if (tab === 'users' && user.role === 'admin') {
-    return <><div className="doc wide settings-head">{tabs}</div><Admin me={user.id} /></>
+    return <><div className="doc wide settings-head">{back}{tabs}</div><Admin me={user.id} /></>
   }
 
   return (
     <section className="doc">
+      {back}
       {tabs}
       <h2>账号设置</h2>
       <ChangePassword onDone={checkSession} />
