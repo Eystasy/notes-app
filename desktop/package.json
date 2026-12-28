@@ -14,9 +14,10 @@
       "allowToChangeInstallationDirectory": true,
       "perMachine": false
     },
-    "productName": "Notes",
+    "productName": "极简notes",
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "icon.png"
     }
   },
   "description": "备忘录桌面端",

@@ -16,6 +16,8 @@ export function Admin({ me }: { me: string }) {
 
   const [doomed, setDoomed] = useState<Row | null>(null)
   const [typed, setTyped] = useState('')
+  const [editing, setEditing] = useState<Row | null>(null)
+  const [newPassword, setNewPassword] = useState('')
 
   const load = () => api<Row[]>('/api/admin/users').then(setUsers).catch((e) => setNotice(errorText(e)))
   useEffect(() => { load() }, [])
@@ -39,6 +41,8 @@ export function Admin({ me }: { me: string }) {
         const { password } = await api<{ password: string }>(`${path}/reset-password`, 'POST')
         setSecret({ name: u.username, password })
       })
+    } else if (action === 'password') {
+      setEditing(u); setNewPassword('')
     } else if (action === 'revoke') {
       if (confirm(`退出 ${u.username} 的全部设备？`)) run(() => api(`${path}/revoke-sessions`, 'POST'))
     } else if (action === 'toggle') {
@@ -83,6 +87,23 @@ export function Admin({ me }: { me: string }) {
           <button onClick={() => setSecret(null)}>关闭</button>
         </div>
       )}
+      {editing && (
+        <form className="secret" onSubmit={(e) => {
+          e.preventDefault()
+          const { id, username } = editing
+          run(async () => {
+            await api(`/api/admin/users/${id}/set-password`, 'POST', { password: newPassword })
+            setEditing(null)
+            alert(`${username} 的密码已修改，对方需要用新密码重新登录。`)
+          })
+        }}>
+          <p>给 {editing.username} 设置新密码（至少 10 位）</p>
+          <input type="password" aria-label="新密码" autoComplete="new-password" minLength={10} maxLength={128} required
+            value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+          <button className="primary" disabled={busy}>保存密码</button>
+          <button type="button" onClick={() => setEditing(null)}>取消</button>
+        </form>
+      )}
       {doomed && (
         <div className="secret">
           <p>删除账号和其全部页面，无法恢复。请输入 {doomed.username} 确认。</p>
@@ -114,7 +135,8 @@ export function Admin({ me }: { me: string }) {
               <select aria-label={`操作 ${u.username}`} value="" disabled={busy} onChange={(e) => act(u, e.target.value)}>
                 <option value="" disabled>操作</option>
                 <option value="role">{u.role === 'admin' ? '设为普通用户' : '设为管理员'}</option>
-                <option value="reset">重置密码</option>
+                <option value="password">修改密码</option>
+                <option value="reset">重置为临时密码</option>
                 <option value="revoke">退出全部设备</option>
                 <option value="toggle">{u.disabled ? '启用' : '停用'}</option>
                 <option value="delete">删除</option>

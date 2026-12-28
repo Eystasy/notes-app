@@ -56,7 +56,7 @@ function useDoc(userId: string, key: string, checkSession: () => void, trackSync
 
 type View =
   | { name: 'list' } | { name: 'page'; id: string }
-  | { name: 'account' } | { name: 'admin' } | { name: 'trash' }
+  | { name: 'account' } | { name: 'trash' }
 interface Props { user: User; offline: boolean; checkSession: () => void; logout: () => void }
 
 function formatBytes(n: number): string {
@@ -622,7 +622,7 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
     <div className={`app ${view.name === 'list' ? 'show-list' : 'show-main'} ${sideHidden ? 'side-hidden' : ''}`}
       style={{ '--side-w': `${sideWidth}px` } as CSSProperties}>
       <nav className="sidebar">
-        <h1><span className="brand">{user.username} 的备忘录</span><span className="list-title">页面</span></h1>
+        <h1><span className="brand">极简notes</span><span className="list-title">页面</span></h1>
         <button className="gear" aria-label="设置" onClick={() => setView({ name: 'account' })}><Icon name="settings" /></button>
         <button className="side-toggle" aria-label="收起侧栏" title="收起侧栏（Ctrl+\\）" onClick={() => setSideHidden(true)}><Icon name="sidebar" /></button>
         <div className="side-actions">
@@ -674,7 +674,13 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
         <button className={`page-row ${view.name === 'trash' ? 'active' : ''}`}
           onClick={() => setView({ name: 'trash' })}><Icon name="trash" />回收站{trashRoots.length > 0 ? `（${trashRoots.length}）` : ''}</button>
         <button className="page-row" onClick={() => setView({ name: 'account' })} aria-label={`账号设置（${user.username}）`}><Icon name="settings" />设置{user.role === 'admin' && <span className="badge">管理员</span>}</button>
-        {user.role === 'admin' && <button className="page-row" onClick={() => setView({ name: 'admin' })}><Icon name="users" />用户管理</button>}
+        <button type="button" role="switch" className="theme-switch" aria-checked={theme === 'dark'} aria-label="深色模式"
+          title={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+          onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}>
+          <span className="knob" />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+        </button>
         {prefetchText && <p className="prefetch-status" role="status">{prefetchText}</p>}
       </nav>
       {menu && menuPage && !menuPage.deletedAt && (
@@ -717,22 +723,16 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
             {current && ancestorsOf(current).map((a) => (
               <span key={a.id}><button onClick={() => openPage(a.id)}>{a.title || '新页面'}</button><span className="sep">/</span></span>
             ))}
-            {current ? current.title || '新页面' : view.name === 'trash' ? '回收站' : view.name === 'admin' ? '用户管理' : view.name === 'account' ? '设置' : ''}
+            {current ? current.title || '新页面' : view.name === 'trash' ? '回收站' : view.name === 'account' ? '设置' : ''}
           </span>
           {(offline || !connected) && <span className="pill" role="status">{offline ? '离线' : '正在连接…'}</span>}
-          {view.name !== 'page' && opened && <StatusDot opened={opened} offline={offline} />}
-          <button className="theme-toggle" type="button" title={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
-            aria-label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
-            onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? '☀' : '☾'}
-          </button>
           <div className="header-actions" ref={setHeaderSlot} />
+          {view.name !== 'page' && opened && <StatusDot opened={opened} offline={offline} />}
         </header>
         {view.name === 'account' && (
           <AccountSettings user={user} offline={offline} orderedPages={orderedAlive}
             checkSession={checkSession} logout={logout} />
         )}
-        {view.name === 'admin' && user.role === 'admin' && <Admin me={user.id} />}
         {view.name === 'trash' && (
           <section className="doc">
             <div className="page-tools">
@@ -1065,6 +1065,13 @@ function AccountSettings({ user, offline, orderedPages, checkSession, logout }:
   const [usage, setUsage] = useState<ImageUsage | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<'account' | 'users'>('account')
+  const tabs = user.role === 'admin' && (
+    <div className="settings-tabs">
+      <button type="button" aria-pressed={tab === 'account'} onClick={() => setTab('account')}>我的账号</button>
+      <button type="button" aria-pressed={tab === 'users'} onClick={() => setTab('users')}>用户管理</button>
+    </div>
+  )
 
   async function loadSessions() {
     try { setSessions(await listSessions()) }
@@ -1119,8 +1126,13 @@ function AccountSettings({ user, offline, orderedPages, checkSession, logout }:
     })
   }
 
+  if (tab === 'users' && user.role === 'admin') {
+    return <><div className="doc wide settings-head">{tabs}</div><Admin me={user.id} /></>
+  }
+
   return (
     <section className="doc">
+      {tabs}
       <h2>账号设置</h2>
       <ChangePassword onDone={checkSession} />
       <hr />

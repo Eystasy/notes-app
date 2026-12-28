@@ -95,7 +95,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
       } catch (err) { setError(errorText(err)) }
       setPending(false)
     }}>
-      <AuthHead title="备忘录" sub="登录你的账号" />
+      <AuthHead title="极简notes" sub="登录你的账号" />
       {isNative && <label>服务器域名<input value={serverAddress} onChange={(e) => setServerAddress(e.target.value)}
         autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://ns.okkk.top" enterKeyHint="next" required /></label>}
       <label>用户名<input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="输入用户名" enterKeyHint="next" required /></label>

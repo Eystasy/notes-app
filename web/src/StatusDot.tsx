@@ -9,6 +9,9 @@ const LABEL: Record<State, string> = {
 }
 
 /** 同步状态点：常驻显示，点一下看文字说明。自己订阅事件，不引起编辑器重渲染 */
+// 圆点左侧常驻的短文字
+const SHORT: Record<State, string> = { saved: '已同步', syncing: '同步中', offline: '未同步' }
+
 export function StatusDot({ opened, offline }: { opened: ReturnType<typeof openDoc>; offline: boolean }) {
   const [state, setState] = useState<State>('syncing')
   const [open, setOpen] = useState(false)
@@ -48,6 +51,7 @@ export function StatusDot({ opened, offline }: { opened: ReturnType<typeof openD
     <span className="sync-status">
       <button type="button" className="sync-button" title={LABEL[shown]} aria-label={LABEL[shown]}
         onClick={() => setOpen((v) => !v)}>
+        <span className="sync-text">{SHORT[shown]}</span>
         <span className={`sync-indicator ${shown}`} />
       </button>
       {open && <span className="sync-tip" role="status">{LABEL[shown]}</span>}

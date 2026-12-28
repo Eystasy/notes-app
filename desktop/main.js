@@ -71,18 +71,18 @@ else {
       const template = []
       if (params.isEditable) {
         template.push(
-          { role: 'undo', enabled: params.editFlags.canUndo },
-          { role: 'redo', enabled: params.editFlags.canRedo },
+          { role: 'undo', label: '撤销', enabled: params.editFlags.canUndo },
+          { role: 'redo', label: '重做', enabled: params.editFlags.canRedo },
           { type: 'separator' },
-          { role: 'cut', enabled: params.editFlags.canCut },
-          { role: 'copy', enabled: params.editFlags.canCopy },
-          { role: 'paste', enabled: params.editFlags.canPaste },
-          { role: 'delete', enabled: params.editFlags.canDelete },
+          { role: 'cut', label: '剪切', enabled: params.editFlags.canCut },
+          { role: 'copy', label: '复制', enabled: params.editFlags.canCopy },
+          { role: 'paste', label: '粘贴', enabled: params.editFlags.canPaste },
+          { role: 'delete', label: '删除', enabled: params.editFlags.canDelete },
           { type: 'separator' },
-          { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+          { role: 'selectAll', label: '全选', enabled: params.editFlags.canSelectAll },
         )
       } else if (params.selectionText) {
-        template.push({ role: 'copy', enabled: true }, { type: 'separator' }, { role: 'selectAll' })
+        template.push({ role: 'copy', label: '复制', enabled: true }, { type: 'separator' }, { role: 'selectAll', label: '全选' })
       }
       if (template.length) Menu.buildFromTemplate(template).popup({ window: win })
     })

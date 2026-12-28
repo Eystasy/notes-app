@@ -281,7 +281,7 @@ header .open-side { display: none; }
 .search-box { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); }
 .search-box:focus-within { border-color: var(--accent); }
 .search-box input.search-input, .search-box input.search-input:focus { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; box-shadow: none; }
-.search-box kbd { font: 11px inherit; padding: 1px 5px; border-radius: 4px; background: var(--selected); }
+.search-box kbd { font-family: inherit; font-size: 11px; padding: 1px 5px; border-radius: 4px; background: var(--selected); }
 .sidebar .new-page, .sidebar .page-row { display: flex; align-items: center; gap: 10px; flex: none; }
 .badge { margin-left: auto; float: none; }
 .tree-row { gap: 8px; }
@@ -341,7 +341,7 @@ header { justify-content: flex-start; gap: 8px; }
 .code-block { position: relative; margin: 8px 0; }
 .tiptap .code-block pre { margin: 0; }
 .tiptap .code-block.nowrap pre, .tiptap .code-block.nowrap code { white-space: pre; word-wrap: normal; overflow-wrap: normal; }
-.code-bar { position: absolute; top: 6px; right: 8px; display: flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid #e6e5e3; border-radius: 8px; opacity: 0; user-select: none; white-space: nowrap; font-family: -apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif; }
+.code-bar { position: absolute; top: 6px; right: 8px; display: flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid #e6e5e3; border-radius: 8px; opacity: 0; user-select: none; white-space: nowrap; font-family: inherit; }
 .code-block:hover .code-bar, .code-block:focus-within .code-bar, .code-block.open .code-bar { opacity: 1; }
 .code-bar button { border: 0; background: none; min-height: 26px; padding: 2px 6px; font-size: 13px; color: var(--muted); }
 .code-bar button:hover, .code-bar button[aria-pressed='false'], .code-bar .code-item.active { background: #efeeec; }
@@ -452,3 +452,21 @@ header { justify-content: flex-start; gap: 8px; }
   .narrow-only { display: inline; }
   .editor-stats { gap: 0; white-space: pre; }
 }
+
+/* Windows 11 默认界面字体；苹果设备仍用系统字体 */
+body { font-family: -apple-system, 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif; }
+.theme-switch { position: relative; display: flex; flex: none; align-self: flex-start; width: 64px; height: 32px; min-height: 32px; margin: 6px 8px 0; padding: 3px; border: 1px solid var(--border); border-radius: 16px; background: var(--selected); cursor: pointer; }
+.theme-switch .knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--bg); transition: transform .2s; }
+.theme-switch[aria-checked='true'] .knob { transform: translateX(32px); }
+.theme-switch svg { position: relative; width: 14px; height: 14px; margin: 5px; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
+.theme-switch svg:last-child { margin-left: auto; }
+.settings-tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+.settings-tabs button[aria-pressed='true'] { background: var(--selected); font-weight: 600; }
+.settings-head { padding-bottom: 0; }
+.settings-head + .doc { padding-top: 0; }
+@media (prefers-reduced-motion: reduce) { .theme-switch .knob { transition: none; } }
+
+/* 同步状态固定在右上角最右侧：文字在左，圆点在右 */
+.header-actions .sync-status { order: 1; }
+header .sync-button { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; width: auto; padding: 0 6px; white-space: nowrap; }
+.sync-text { font-size: 12px; color: var(--muted); }

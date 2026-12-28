@@ -259,6 +259,13 @@ async function admin(req, res, me, path) {
     }
     return send(res, 200)
   }
+  if (req.method === 'POST' && action === 'set-password') {
+    const { password } = await readJson(req)
+    if (!validPassword(password)) fail(400, 'weak_password')
+    run('UPDATE users SET password_hash = ?, must_change = 0 WHERE id = ?', await auth.hashPassword(password), id)
+    revoke()
+    return send(res, 200, { ok: true })
+  }
   if (req.method === 'POST' && action === 'reset-password') {
     const password = auth.tempPassword()
     run('UPDATE users SET password_hash = ?, must_change = 1 WHERE id = ?',
