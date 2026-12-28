@@ -1,3 +1,4 @@
+import { aiConfig, saveAiConfig, askAi } from './ai.js'
 import { randomUUID } from 'node:crypto'
 import { get, all, run } from './db.js'
 import * as auth from './auth.js'
@@ -14,13 +15,13 @@ class HttpError extends Error {
 }
 const fail = (status, code) => { throw new HttpError(status, code) }
 
-async function readJson(req) {
+async function readJson(req, limit = 16 * 1024) {
   if (!req.headers['content-type']?.startsWith('application/json')) fail(415, 'json_required')
   const chunks = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 16 * 1024) fail(413, 'too_large')
+    if (size > limit) fail(413, 'too_large')
     chunks.push(chunk)
   }
   let body
@@ -362,6 +363,29 @@ async function route(req, res) {
       'Cache-Control': 'private, max-age=31536000, immutable',
     })
     return res.end(data)
+  }
+  if (path === '/api/ai/config') {
+    if (me.role !== 'admin') fail(403, 'admin_only')
+    if (method === 'POST') {
+      if (!saveAiConfig(await readJson(req))) fail(400, 'bad_ai_config')
+      return send(res, 200)
+    }
+    const c = aiConfig()
+    return send(res, 200, { baseUrl: c?.baseUrl ?? '', model: c?.model ?? '', hasKey: !!c?.apiKey })
+  }
+  if (path === '/api/ai/chat' && method === 'POST') {
+    const { system, messages } = await readJson(req, 512 * 1024)
+    const valid = typeof system === 'string' && Array.isArray(messages) && messages.length > 0 &&
+      messages.every((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string')
+    if (!valid) fail(400, 'bad_value')
+    const config = aiConfig()
+    if (!config) fail(400, 'ai_not_configured')
+    let text
+    try { text = await askAi(config, system, messages) } catch (e) {
+      console.error('AI 请求失败:', e.message)
+      fail(502, 'ai_failed')
+    }
+    return send(res, 200, { text })
   }
   if (path === '/api/sessions' && method === 'GET') {
     return send(res, 200, all(`SELECT id, device, last_seen_at AS lastSeenAt, id = ? AS current

@@ -35,6 +35,9 @@ import { ImageNode } from './lib/imageNode'
 import { errorText } from './errors'
 import { ChangePassword } from './App'
 import { Admin } from './Admin'
+import { AiPanel } from './AiPanel'
+import { AiSettings } from './AiSettings'
+import { PageActions } from './PageActions'
 
 // trackSync=false 时不订阅同步事件：页面组件不必随每次同步重渲染
 function useDoc(userId: string, key: string, checkSession: () => void, trackSync = true) {
@@ -622,7 +625,7 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
     <div className={`app ${view.name === 'list' ? 'show-list' : 'show-main'} ${sideHidden ? 'side-hidden' : ''}`}
       style={{ '--side-w': `${sideWidth}px` } as CSSProperties}>
       <nav className="sidebar">
-        <h1><span className="brand">极简notes</span><span className="list-title">页面</span></h1>
+        <h1><span className="list-title">页面</span></h1>
         <button className="gear" aria-label="设置" onClick={() => setView({ name: 'account' })}><Icon name="settings" /></button>
         <button className="side-toggle" aria-label="收起侧栏" title="收起侧栏（Ctrl+\\）" onClick={() => setSideHidden(true)}><Icon name="sidebar" /></button>
         <div className="side-actions">
@@ -673,7 +676,6 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
         </div>
         <button className={`page-row ${view.name === 'trash' ? 'active' : ''}`}
           onClick={() => setView({ name: 'trash' })}><Icon name="trash" />回收站{trashRoots.length > 0 ? `（${trashRoots.length}）` : ''}</button>
-        <button className="page-row" onClick={() => setView({ name: 'account' })} aria-label={`账号设置（${user.username}）`}><Icon name="settings" />设置{user.role === 'admin' && <span className="badge">管理员</span>}</button>
         <button type="button" role="switch" className="theme-switch" aria-checked={theme === 'dark'} aria-label="深色模式"
           title={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
           onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}>
@@ -681,6 +683,7 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></svg>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
         </button>
+        <button className="page-row" onClick={() => setView({ name: 'account' })} aria-label={`账号设置（${user.username}）`}><Icon name="settings" />设置{user.role === 'admin' && <span className="badge">管理员</span>}</button>
         {prefetchText && <p className="prefetch-status" role="status">{prefetchText}</p>}
       </nav>
       {menu && menuPage && !menuPage.deletedAt && (
@@ -835,6 +838,7 @@ function Page(props: PageProps) {
     else if (action === 'outdent') props.onOutdent()
     else if (action === 'delete') props.onDelete()
     else if (action === 'export') exportRef.current()
+    else if (action === 'ai') window.dispatchEvent(new Event('notes-ai-open'))
   }
 
   return (
@@ -842,16 +846,7 @@ function Page(props: PageProps) {
       {props.headerSlot && createPortal(
         <>
           {opened && <StatusDot opened={opened} offline={props.offline} />}
-          <select className="page-menu" aria-label="页面操作" title="页面操作" value="" onChange={(e) => act(e.target.value)}>
-            <option value="" disabled>•••</option>
-            <option value="child">新建子页面</option>
-            <option value="up" disabled={!props.canUp}>上移</option>
-            <option value="down" disabled={!props.canDown}>下移</option>
-            <option value="indent" disabled={!props.canIndent}>缩进为子页面</option>
-            <option value="outdent" disabled={!props.canOutdent}>减少缩进</option>
-            <option value="export">导出 Markdown</option>
-            <option value="delete">删除页面</option>
-          </select>
+          <PageActions onAct={act} disabled={{ up: !props.canUp, down: !props.canDown, indent: !props.canIndent, outdent: !props.canOutdent }} />
         </>, props.headerSlot)}
       <input className="title" autoFocus={!info.title} aria-label="页面标题" placeholder="新页面" value={info.title}
         onChange={(e) => { meta.set('title', e.target.value); props.onTouch() }} />
@@ -1054,6 +1049,7 @@ const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exp
       )}
       {headerSlot && createPortal(<EditorStats editor={editor} />, headerSlot)}
       <SelectionMenu editor={editor} />
+      <AiPanel editor={editor} titleRef={titleRef} />
       <EditorContent editor={editor} />
     </>
   )
@@ -1065,11 +1061,12 @@ function AccountSettings({ user, offline, orderedPages, checkSession, logout }:
   const [usage, setUsage] = useState<ImageUsage | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'account' | 'users'>('account')
+  const [tab, setTab] = useState<'account' | 'users' | 'ai'>('account')
   const tabs = user.role === 'admin' && (
     <div className="settings-tabs">
       <button type="button" aria-pressed={tab === 'account'} onClick={() => setTab('account')}>我的账号</button>
       <button type="button" aria-pressed={tab === 'users'} onClick={() => setTab('users')}>用户管理</button>
+      <button type="button" aria-pressed={tab === 'ai'} onClick={() => setTab('ai')}>AI 助手</button>
     </div>
   )
 
@@ -1126,6 +1123,9 @@ function AccountSettings({ user, offline, orderedPages, checkSession, logout }:
     })
   }
 
+  if (tab === 'ai' && user.role === 'admin') {
+    return <><div className="doc settings-head">{tabs}</div><AiSettings /></>
+  }
   if (tab === 'users' && user.role === 'admin') {
     return <><div className="doc wide settings-head">{tabs}</div><Admin me={user.id} /></>
   }

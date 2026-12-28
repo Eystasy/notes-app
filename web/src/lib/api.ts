@@ -120,6 +120,16 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return data as T
 }
 
+/** AI 回答较慢，单独放宽超时 */
+export async function aiChat(system: string, messages: { role: string; content: string }[]): Promise<{ text: string }> {
+  const headers = await authHeaders()
+  headers['Content-Type'] = 'application/json'
+  const res = await fetchWithTimeout(SERVER + '/api/ai/chat', { method: 'POST', headers, body: JSON.stringify({ system, messages }) }, 130_000)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(res.status, data.error ?? 'server_error')
+  return data as { text: string }
+}
+
 /** 带鉴权取二进制（如图片），失败抛 ApiError */
 export async function apiBlob(path: string): Promise<Blob> {
   const res = await fetchWithTimeout(SERVER + path, { headers: await authHeaders() }, 60_000)
