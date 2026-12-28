@@ -8,6 +8,8 @@ CADDY_RELEASE="https://github.com/Eystasy/notes-app/releases/download/caddy-clou
 APP_DIR="/opt/notes"
 WEB_DIR="/var/www/notes"
 DB_DIR="/var/lib/notes"
+BACKUP_DIR="/var/backups/notes"
+NOTES_CMD="/usr/local/bin/notes"
 DOMAIN=""
 CF_API_TOKEN=""
 PROXY="caddy"
@@ -27,6 +29,54 @@ ask_choice() {
     # 本函数在 $(...) 里调用，提示必须写到 stderr 才看得见
     echo '选项无效，请重新输入。' >&2
   done
+}
+
+backup_notes() {
+  say '备份数据库'
+  [[ -f "$DB_DIR/db.sqlite" ]] || fail "没有找到数据库：$DB_DIR/db.sqlite"
+  command -v sqlite3 >/dev/null || fail '缺少 sqlite3，请先执行 apt-get install -y sqlite3'
+  [[ -d "$BACKUP_DIR" ]] || install -d -o notes -g notes -m 700 "$BACKUP_DIR"
+  # manual- 前缀：不会被每日备份覆盖或按 14 天清理
+  local out="$BACKUP_DIR/manual-$(date +%F-%H%M%S).sqlite"
+  (umask 077; sqlite3 "$DB_DIR/db.sqlite" ".backup '$out'")
+  [[ "$(sqlite3 "$out" 'PRAGMA integrity_check;')" == ok ]] || { rm -f "$out"; fail '备份校验失败。'; }
+  echo "备份完成：$out"
+  echo '建议再下载到服务器以外的地方保存。'
+}
+
+restore_notes() {
+  say '恢复数据库'
+  local script="$APP_DIR/deploy/restore.sh" files=() f i choice answer
+  [[ -f "$script" ]] || script="$APP_DIR/restore.sh"
+  [[ -f "$script" ]] || fail '没有找到 restore.sh，请先安装 Notes。'
+  for f in "$BACKUP_DIR"/*.sqlite /root/notes-*.sqlite; do
+    [[ -f "$f" ]] && files+=("$f")
+  done
+  [[ ${#files[@]} -gt 0 ]] || fail "没有找到备份。请把备份放到 $BACKUP_DIR/（扩展名 .sqlite）。"
+  for i in "${!files[@]}"; do
+    printf '%d. %s（%s）\n' "$((i + 1))" "${files[$i]}" "$(date -r "${files[$i]}" '+%F %T')"
+  done
+  read -r -p '输入要恢复的编号（0 取消）：' choice || return 0
+  [[ "$choice" =~ ^[1-9][0-9]{0,3}$ ]] && ((choice <= ${#files[@]})) || { echo '已取消。'; return 0; }
+  echo '当前数据会被所选备份覆盖（恢复前的数据库会另存一份）。'
+  read -r -p '确认恢复请输入大写 RESTORE：' answer || return 0
+  [[ "$answer" == RESTORE ]] || { echo '已取消。'; return 0; }
+  DB_PATH="$DB_DIR/db.sqlite" bash "$script" "${files[$((choice - 1))]}"
+}
+
+# 创建快捷命令：以后输入 notes 打开本菜单。不覆盖别人的同名文件
+install_command() {
+  if [[ -e "$NOTES_CMD" ]] && ! grep -q 'Eystasy/notes-app' "$NOTES_CMD"; then
+    echo "$NOTES_CMD 已被其他程序占用，跳过创建快捷命令。"
+    return 0
+  fi
+  cat > "$NOTES_CMD" <<'CMD'
+#!/usr/bin/env bash
+script=$(curl -fsSL https://raw.githubusercontent.com/Eystasy/notes-app/main/deploy/install.sh) || exit 1
+exec bash -c "$script"
+CMD
+  chmod 755 "$NOTES_CMD"
+  echo '快捷命令已就绪：以后用 root 输入 notes 即可打开菜单。'
 }
 
 uninstall_notes() {
@@ -72,6 +122,7 @@ uninstall_notes() {
     echo '如用过 DNS 验证，证书和 /etc/letsencrypt/cloudflare.ini 需手动删除。'
   fi
 
+  if grep -qs 'Eystasy/notes-app' "$NOTES_CMD"; then rm -f "$NOTES_CMD"; fi
   say '卸载完成'
   echo '使用过“其他”模式的，请自行删除反向代理配置。'
 }
@@ -90,9 +141,11 @@ Notes v5.0.0 一键部署
 BANNER
 
 say '选择操作（安装请选 Web 服务管理方式）'
-choice=$(ask_choice '1. Caddy（推荐）  2. Nginx  3. 其他/自行管理  4. 卸载 Notes  0. 退出：' 0 1 2 3 4)
+choice=$(ask_choice '1. Caddy（推荐）  2. Nginx  3. 其他/自行管理  4. 卸载 Notes  5. 备份数据库  6. 恢复数据库  0. 退出：' 0 1 2 3 4 5 6)
 [[ "$choice" != 0 ]] || exit 0
 if [[ "$choice" == 4 ]]; then uninstall_notes; exit 0; fi
+if [[ "$choice" == 5 ]]; then backup_notes; install_command; exit 0; fi
+if [[ "$choice" == 6 ]]; then restore_notes; install_command; exit 0; fi
 case "$choice" in 1) PROXY=caddy ;; 2) PROXY=nginx ;; 3) PROXY=other ;; esac
 
 say '选择 TLS 验证方式'
@@ -321,6 +374,7 @@ systemctl restart notes
 if [[ "$PROXY" == caddy ]]; then systemctl restart caddy; elif [[ "$PROXY" == nginx ]]; then systemctl restart nginx; fi
 
 say '安装完成'
+install_command
 echo "域名：https://$DOMAIN"
 echo '服务端口：127.0.0.1:1234'
 echo '管理员用户名：admin'
