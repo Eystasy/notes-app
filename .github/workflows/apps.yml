@@ -36,7 +36,7 @@ jobs:
           # 没打出 exe 时必须让这一步失败，不能绿着交一个空产物
           if-no-files-found: error
   ios:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
