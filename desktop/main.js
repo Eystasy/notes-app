@@ -1,4 +1,4 @@
-const { app, BrowserWindow, protocol, net, ipcMain, safeStorage, shell, Menu } = require('electron')
+const { app, BrowserWindow, protocol, net, ipcMain, safeStorage, shell, Menu, Tray } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { pathToFileURL } = require('url')
@@ -28,12 +28,17 @@ ipcMain.handle('notes-secure:remove', () => store().remove())
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   let win
-  app.on('second-instance', () => {
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
-  })
+  let tray // 必须保留引用，否则会被垃圾回收，托盘图标消失
+  let quitting = false
+  function showWindow() {
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  // 再次双击桌面/开始菜单图标：弹出已在运行的窗口
+  app.on('second-instance', showWindow)
+  app.on('before-quit', () => { quitting = true })
   app.whenReady().then(() => {
     const root = path.join(__dirname, 'web')
     protocol.handle('app', (req) => {
@@ -64,6 +69,21 @@ else {
         sandbox: true,
       },
     })
+    // 点关闭按钮只隐藏到托盘；最小化按钮保持系统默认（留在任务栏）
+    win.on('close', (event) => {
+      if (quitting) return
+      event.preventDefault()
+      win.hide()
+    })
+    tray = new Tray(path.join(__dirname, 'icon.png'))
+    tray.setToolTip('极简notes')
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '打开', click: showWindow },
+      { type: 'separator' },
+      { label: '退出', click: () => app.quit() },
+    ]))
+    tray.on('click', showWindow)
+    tray.on('double-click', showWindow)
     // 外链用系统浏览器打开，不在应用窗口里导航走（否则整个应用被替换掉）
     // Electron 不保证网页默认上下文菜单在所有焦点/选区状态下都出现。
     // 显式提供系统原生编辑菜单，选中文本后右键可复制/剪切/删除，输入框可粘贴。

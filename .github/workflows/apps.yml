@@ -4,6 +4,35 @@ on:
 permissions:
   contents: read
 jobs:
+  server-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            server/package-lock.json
+      - name: check versions match
+        run: node -e "const v=['server','web','desktop'].map(d=>require('./'+d+'/package.json').version);console.log(v);if(new Set(v).size>1)process.exit(1)"
+      - run: npm ci && npm test && npm run build
+        working-directory: server
+      - run: npm ci && npm test && npm run build
+        working-directory: web
+      # iOS 15.5 不支持正则后行断言，出现会白屏
+      - run: |
+          if grep -rqF -e '(?<=' -e '(?<!' web/dist/assets/; then echo '产物含正则后行断言'; exit 1; fi
+          mkdir out
+          cp server/dist/server.mjs out/
+          tar -czf out/web-dist.tar.gz -C web/dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notes-server
+          path: out/*
+          if-no-files-found: error
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -36,7 +65,7 @@ jobs:
           # 没打出 exe 时必须让这一步失败，不能绿着交一个空产物
           if-no-files-found: error
   ios:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

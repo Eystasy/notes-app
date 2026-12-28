@@ -15,5 +15,6 @@
   "devDependencies": {
     "@hocuspocus/provider": "^4.11.0",
     "esbuild": "^0.28.2"
-  }
+  },
+  "version": "5.1.0"
 }
