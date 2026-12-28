@@ -42,6 +42,8 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const end = useRef<HTMLDivElement>(null)
+  const running = useRef<AbortController | null>(null)
+  useEffect(() => () => running.current?.abort(), [])
 
   useEffect(() => {
     const show = () => setOpen(true)
@@ -70,10 +72,20 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
       const { from, to } = editor.state.selection
       const selected = editor.state.doc.textBetween(from, to, '\n')
       const system = `${SYSTEM}\n<page>\n${page().slice(0, LIMIT)}\n</page>${selected ? `\n用户选中的文字：\n${selected.slice(0, 4000)}` : ''}`
-      const { text: reply } = await aiChat(system, next.slice(-12))
-      setMessages([...next, { role: 'assistant', content: reply }])
+      const control = running.current = new AbortController()
+      let full = '', timer = 0
+      const show = () => { timer = 0; setMessages([...next, { role: 'assistant', content: full }]) }
+      try {
+        // 每 60ms 刷新一次，避免长回复时反复渲染卡顿
+        await aiChat(system, next.slice(-12), (value) => { full = value; timer ||= window.setTimeout(show, 60) }, control.signal)
+      } finally {
+        clearTimeout(timer)
+        if (full) show() // 停止或出错时保留已经生成的部分
+        else setMessages(messages)
+        if (!full) setInput(text)
+      }
     } catch (e) {
-      setMessages(messages); setInput(text); setError(errorText(e))
+      if (!running.current?.signal.aborted) setError(errorText(e))
     }
     setBusy(false)
   }
@@ -86,9 +98,15 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
     }
   }
 
-  function reply(content: string) {
+  function reply(raw: string) {
+    // 部分模型把思考过程放在 <think> 里，不展示
+    const content = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
     const match = /<(append|replace)>([\s\S]*?)<\/\1>/.exec(content)
-    if (!match) return <Markdown text={content} />
+    if (!match) {
+      // 流式输出中标签还没闭合：先按草稿显示，不给操作按钮
+      const [before, draft] = content.split(/<(?:append|replace)>/)
+      return <><Markdown text={before} />{draft !== undefined && <Markdown className="ai-draft" text={draft} />}</>
+    }
     const mode = match[1] as 'append' | 'replace'
     return (
       <>
@@ -112,7 +130,7 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
             <button key={s} className="ai-suggest" onClick={() => void ask(s)}>{s}</button>
           ))}
           {messages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}>{m.role === 'user' ? <p>{m.content}</p> : reply(m.content)}</div>)}
-          {busy && <p className="muted-note" role="status">正在思考…</p>}
+          {busy && <p className="muted-note" role="status">{messages.at(-1)?.role === 'assistant' ? '正在生成…' : '正在思考…'}</p>}
           {error && <p className="danger" role="alert">{error}</p>}
           <div ref={end} />
         </div>
@@ -122,7 +140,9 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(input) }
             }} />
-          <button className="primary" disabled={busy || !input.trim()}>发送</button>
+          {busy
+            ? <button type="button" onClick={() => running.current?.abort()}>停止</button>
+            : <button className="primary" disabled={!input.trim()}>发送</button>}
         </form>
       </aside>
     ) : (

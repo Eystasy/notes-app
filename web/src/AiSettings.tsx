@@ -3,7 +3,7 @@ import { api } from './lib/api'
 import { errorText } from './errors'
 
 export function AiSettings() {
-  const [form, setForm] = useState({ baseUrl: '', model: '', apiKey: '' })
+  const [form, setForm] = useState({ baseUrl: '', model: '', apiKey: '', protocol: 'auto' })
   const [hasKey, setHasKey] = useState(false)
   const [notice, setNotice] = useState('')
   const [models, setModels] = useState<string[]>([])
@@ -20,8 +20,8 @@ export function AiSettings() {
     setBusy(false)
   }
   useEffect(() => {
-    api<{ baseUrl: string; model: string; hasKey: boolean }>('/api/ai/config')
-      .then((c) => { setForm({ baseUrl: c.baseUrl, model: c.model, apiKey: '' }); setHasKey(c.hasKey) })
+    api<{ baseUrl: string; model: string; hasKey: boolean; protocol?: string }>('/api/ai/config')
+      .then((c) => { setForm({ baseUrl: c.baseUrl, model: c.model, apiKey: '', protocol: c.protocol ?? 'auto' }); setHasKey(c.hasKey) })
       .catch((e) => setNotice(errorText(e)))
   }, [])
   const field = (key: keyof typeof form, label: string, placeholder: string, type = 'text') => (
@@ -39,7 +39,14 @@ export function AiSettings() {
           setHasKey(hasKey || !!form.apiKey); setForm({ ...form, apiKey: '' }); setNotice('已保存')
         } catch (err) { setNotice(errorText(err)) }
       }}>
-        {field('baseUrl', '接口地址', 'http://127.0.0.1:8082')}
+        {field('baseUrl', '接口地址', 'https://api.deepseek.com')}
+        <label>接口类型<select value={form.protocol} onChange={(e) => { setModels([]); setForm({ ...form, protocol: e.target.value }) }}>
+          <option value="auto">自动识别（推荐）</option>
+          <option value="openai">OpenAI 兼容（DeepSeek、通义、Kimi、智谱、OpenRouter、Ollama 等）</option>
+          <option value="anthropic">Anthropic Claude</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="responses">OpenAI Responses</option>
+        </select></label>
         {field('apiKey', 'API Key', hasKey ? '已保存，留空则不修改' : '接口没开鉴权可留空', 'password')}
         {models.length > 0 ? (
           <label>模型名称<select required value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>

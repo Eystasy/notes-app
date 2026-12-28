@@ -1,4 +1,4 @@
-# Notes v5.0.0（跨设备同步备忘录）
+# 极简notes（跨设备同步备忘录）
 
 网页 + Windows（Electron）+ iOS（Capacitor 8）共用 React 编辑器。服务端使用 Node.js + SQLite，Yjs + Hocuspocus 提供实时协同；账号由管理员添加，不开放公开注册。
 

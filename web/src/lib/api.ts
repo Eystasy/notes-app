@@ -120,14 +120,45 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return data as T
 }
 
-/** AI 回答较慢，单独放宽超时 */
-export async function aiChat(system: string, messages: { role: string; content: string }[]): Promise<{ text: string }> {
+/** AI 对话（流式）。onText 收到的是累计全文；旧版服务端返回 JSON 时也兼容 */
+export async function aiChat(system: string, messages: { role: string; content: string }[], onText: (full: string) => void, signal: AbortSignal): Promise<void> {
   const headers = await authHeaders()
   headers['Content-Type'] = 'application/json'
-  const res = await fetchWithTimeout(SERVER + '/api/ai/chat', { method: 'POST', headers, body: JSON.stringify({ system, messages }) }, 130_000)
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'server_error')
-  return data as { text: string }
+  const controller = new AbortController()
+  const stop = () => controller.abort()
+  signal.addEventListener('abort', stop)
+  let timer = setTimeout(stop, 130_000)
+  try {
+    const res = await fetch(SERVER + '/api/ai/chat', { method: 'POST', headers, body: JSON.stringify({ system, messages, stream: true }), signal: controller.signal })
+    if (!res.ok || !res.headers.get('content-type')?.includes('event-stream') || !res.body) {
+      await throwIfError(res)
+      onText(((await res.json()) as { text: string }).text)
+      return
+    }
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = '', full = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      clearTimeout(timer)
+      timer = setTimeout(stop, 130_000)
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue
+        const data = JSON.parse(line.slice(5)) as { t?: string; done?: boolean; error?: string }
+        if (data.error) throw new ApiError(502, data.error)
+        if (data.done) return
+        if (data.t) onText(full += data.t)
+      }
+    }
+    throw new ApiError(502, 'ai_failed') // 没收到结束标记：连接中途断了
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', stop)
+  }
 }
 
 /** 带鉴权取二进制（如图片），失败抛 ApiError */

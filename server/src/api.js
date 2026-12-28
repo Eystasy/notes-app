@@ -187,6 +187,29 @@ function send(res, status, data) {
   res.end(JSON.stringify(data ?? {}))
 }
 
+// SSE：data: {"t":"片段"}，结束发 {"done":true}，出错发 {"error":"ai_failed"}
+async function streamChat(res, config, system, messages) {
+  const gone = new AbortController()
+  res.on('close', () => gone.abort()) // 用户点停止或断线时，同时掐掉上游请求
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' })
+  res.flushHeaders()
+  const event = (data) => res.write(`data: ${JSON.stringify(data)}\n\n`)
+  // 心跳：推理模型长时间不出字时，避免反向代理断开连接
+  const beat = setInterval(() => res.write(': ping\n\n'), 15_000)
+  try {
+    const text = await askAi(config, system, messages, { signal: gone.signal, onText: (t) => event({ t }) })
+    event(text ? { done: true } : { error: 'ai_failed' })
+  } catch (e) {
+    if (!gone.signal.aborted) {
+      console.error('AI 请求失败:', e.message)
+      event({ error: 'ai_failed' })
+    }
+  } finally {
+    clearInterval(beat)
+    res.end()
+  }
+}
+
 async function login(req, res) {
   const origin = req.headers.origin
   const native = NATIVE_ORIGINS.has(origin)
@@ -408,7 +431,7 @@ async function route(req, res) {
       return send(res, 200)
     }
     const c = aiConfig()
-    return send(res, 200, { baseUrl: c?.baseUrl ?? '', model: c?.model ?? '', hasKey: !!c?.apiKey })
+    return send(res, 200, { baseUrl: c?.baseUrl ?? '', model: c?.model ?? '', protocol: c?.protocol ?? 'auto', hasKey: !!c?.apiKey })
   }
   if ((path === '/api/ai/models' || path === '/api/ai/test') && method === 'POST') {
     if (me.role !== 'admin') fail(403, 'admin_only')
@@ -428,12 +451,13 @@ async function route(req, res) {
     return send(res, 200, { ...result, ms: Date.now() - started })
   }
   if (path === '/api/ai/chat' && method === 'POST') {
-    const { system, messages } = await readJson(req, 512 * 1024)
+    const { system, messages, stream } = await readJson(req, 512 * 1024)
     const valid = typeof system === 'string' && Array.isArray(messages) && messages.length > 0 &&
       messages.every((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string')
     if (!valid) fail(400, 'bad_value')
     const config = aiConfig()
     if (!config) fail(400, 'ai_not_configured')
+    if (stream === true) return streamChat(res, config, system, messages)
     let text
     try { text = await askAi(config, system, messages) } catch (e) {
       console.error('AI 请求失败:', e.message)

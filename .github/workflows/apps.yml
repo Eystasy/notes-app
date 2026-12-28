@@ -82,6 +82,14 @@ jobs:
         working-directory: web
       - run: npx cap add ios && npx cap sync ios
         working-directory: web
+      # cap add ios 生成的是带默认图标的新工程，必须在这里换成自己的图标和启动图
+      - name: apply app icon and splash
+        working-directory: web
+        run: |
+          set -euo pipefail
+          assets=ios/App/App/Assets.xcassets
+          for f in "$assets"/AppIcon.appiconset/*.png; do cp resources/icon-ios.png "$f"; cmp resources/icon-ios.png "$f"; done
+          for f in "$assets"/Splash.imageset/*.png; do cp resources/splash.png "$f"; done
       # 确认 keyboard/app/preferences 插件被识别，且部署目标不高于 15.5（iOS 15.5 可装）。
       # 部署目标按数值比较：15.6 也装不了，只查主版本会漏。
       - name: verify ios plugins and deployment target
