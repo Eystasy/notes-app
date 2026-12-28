@@ -31,6 +31,68 @@ ask_choice() {
   done
 }
 
+# 用 Cloudflare API 把域名解析到本机（A 记录，仅 DNS，不开代理）
+cf_dns_record() {
+  CF_API_TOKEN="$CF_API_TOKEN" python3 - "$DOMAIN" <<'PY'
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+api = os.environ.get('CF_API', 'https://api.cloudflare.com/client/v4')
+trace = os.environ.get('CF_TRACE', 'https://www.cloudflare.com/cdn-cgi/trace')
+domain = sys.argv[1]
+
+def call(method, path, body=None):
+    req = urllib.request.Request(api + path, method=method,
+        data=json.dumps(body).encode() if body else None,
+        headers={'Authorization': 'Bearer ' + os.environ['CF_API_TOKEN'], 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            return json.load(res)['result']
+    except urllib.error.HTTPError as e:
+        sys.exit('Cloudflare 接口返回 %s：%s' % (e.code, e.read().decode(errors='replace')[:300]))
+    except urllib.error.URLError as e:
+        sys.exit('无法连接 Cloudflare：%s' % e.reason)
+
+labels = domain.split('.')
+for i in range(len(labels) - 1):
+    zones = call('GET', '/zones?name=' + '.'.join(labels[i:]))
+    if zones:
+        break
+else:
+    sys.exit('这个 Token 找不到 %s 所在的 Zone，请检查域名和 Token 权限范围。' % domain)
+base = '/zones/%s/dns_records' % zones[0]['id']
+
+try:
+    # 服务器直连查询公网 IPv4
+    text = urllib.request.urlopen(trace, timeout=20).read().decode()
+    ip = dict(l.split('=', 1) for l in text.splitlines() if '=' in l)['ip']
+except Exception as e:
+    sys.exit('获取本机公网 IP 失败：%s' % e)
+if ':' in ip:
+    sys.exit('只检测到 IPv6 地址，请手动添加 AAAA 记录。')
+
+records = call('GET', base + '?name=' + urllib.parse.quote(domain))
+if any(r['type'] == 'CNAME' for r in records):
+    sys.exit('%s 已有 CNAME 记录，请先在 Cloudflare 删除或换一个域名。' % domain)
+if any(r['type'] == 'AAAA' for r in records):
+    print('注意：%s 还有 AAAA 记录，请确认它指向本机，否则请删除。' % domain)
+a = [r for r in records if r['type'] == 'A']
+if len(a) > 1:
+    sys.exit('%s 有多条 A 记录，请先在 Cloudflare 清理。' % domain)
+if not a:
+    call('POST', base, {'type': 'A', 'name': domain, 'content': ip, 'ttl': 1, 'proxied': False})
+    print('已创建解析：%s -> %s' % (domain, ip))
+elif a[0]['content'] == ip:
+    print('解析已存在且指向本机：%s -> %s' % (domain, ip))
+else:
+    print('%s 现在指向 %s，本机是 %s。' % (domain, a[0]['content'], ip))
+    with open('/dev/tty') as tty:
+        print('改为指向本机请输入大写 YES：', end='', flush=True)
+        if tty.readline().strip() != 'YES':
+            sys.exit('未修改解析，安装已中止。')
+    call('PATCH', base + '/' + a[0]['id'], {'content': ip})
+    print('已更新解析。')
+PY
+}
+
 backup_notes() {
   say '备份数据库'
   [[ -f "$DB_DIR/db.sqlite" ]] || fail "没有找到数据库：$DB_DIR/db.sqlite"
@@ -157,7 +219,7 @@ if [[ "$choice" == 1 ]]; then
 else
   read -r -s -p '请输入 Cloudflare API Token（需要 Zone:DNS:Edit 权限）：' CF_API_TOKEN; echo
   [[ -n "$CF_API_TOKEN" ]] || fail 'Cloudflare API Token 不能为空。'
-  read -r -p '请输入已托管在 Cloudflare 的域名：' DOMAIN
+  read -r -p '请输入网站域名（需托管在 Cloudflare，解析记录会自动创建）：' DOMAIN
   TLS_MODE=dns
 fi
 DOMAIN=${DOMAIN,,}
@@ -175,6 +237,11 @@ apt-get install -y ca-certificates curl git sqlite3 build-essential python3
 if ! command -v node >/dev/null || [[ "$(node -p 'Number(process.versions.node.split(".")[0])')" -lt 22 ]]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y nodejs
+fi
+
+if [[ "$TLS_MODE" == dns ]]; then
+  say '配置 Cloudflare DNS 解析'
+  cf_dns_record || fail 'DNS 解析配置失败。'
 fi
 
 say '下载 Notes 源码'
@@ -381,4 +448,4 @@ echo '管理员用户名：admin'
 if [[ -f /root/notes-admin-credentials.txt ]]; then echo '管理员临时密码已保存到 /root/notes-admin-credentials.txt（仅 root 可读），首次登录必须修改。'; fi
 echo '检查服务：systemctl status notes --no-pager'
 echo '健康检查：curl -fsS https://域名/api/health'
-echo '重要：请确认域名 DNS 已指向本服务器，并在防火墙开放 80/443。'
+if [[ "$TLS_MODE" == dns ]]; then echo '重要：请在防火墙开放 80/443。'; else echo '重要：请确认域名 DNS 已指向本服务器，并在防火墙开放 80/443。'; fi
