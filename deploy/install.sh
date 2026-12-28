@@ -215,7 +215,14 @@ install_command() {
   fi
   cat > "$NOTES_CMD" <<'CMD'
 #!/usr/bin/env bash
-script=$(curl -fsSL https://raw.githubusercontent.com/Eystasy/notes-app/main/deploy/install.sh) || exit 1
+# Notes 菜单（https://github.com/Eystasy/notes-app）
+# 直接运行本地脚本，不联网；先整个读入内存，更新时覆盖文件也不受影响
+local_script=/opt/notes/deploy/install.sh
+if [[ -f "$local_script" ]]; then
+  script=$(cat "$local_script")
+else
+  script=$(curl -fsSL https://raw.githubusercontent.com/Eystasy/notes-app/main/deploy/install.sh) || exit 1
+fi
 exec bash -c "$script"
 CMD
   chmod 755 "$NOTES_CMD"
