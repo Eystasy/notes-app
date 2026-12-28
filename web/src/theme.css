@@ -522,3 +522,19 @@ header .sync-button { display: inline-flex; align-items: center; justify-content
 :root.ios .doc input:not([type='checkbox']):not([type='file']), :root.ios .doc select { min-height: 44px; font-size: 16px; }
 :root.ios .trash-list li, :root.ios .session-list li { flex-direction: column; align-items: stretch; }
 :root.ios .trash-actions button { flex: 1; }
+
+/* AI 对话：两侧留白，提问用靠右的圆角气泡，回复用正文样式 */
+.ai-panel { width: 400px; }
+.ai-head { padding: 12px 24px; }
+.ai-body { padding: 4px 24px 12px; line-height: 1.7; }
+.ai-msg { margin-bottom: 20px; }
+.ai-msg p { margin: 0 0 8px; }
+.ai-msg p:empty { display: none; }
+.ai-msg.user { width: fit-content; max-width: 85%; margin-left: auto; padding: 10px 16px; border-radius: 14px; }
+.ai-msg.user p { margin: 0; }
+.ai-draft { padding: 12px 14px; border-radius: 12px; }
+.ai-msg button { margin: 0 8px 8px 0; }
+.ai-input { padding: 12px 24px 20px; }
+.ai-input textarea { border-radius: 14px; padding: 10px 14px; }
+@media (min-width: 900px) { body.ai-open main { margin-right: 400px; } }
+@media (max-width: 700px) { .ai-panel { width: 100%; } .ai-head, .ai-body, .ai-input { padding-left: 18px; padding-right: 18px; } }
