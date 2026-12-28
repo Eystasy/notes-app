@@ -1,6 +1,9 @@
 import { aiConfig, saveAiConfig, resolveAi, listModels, askAi } from './ai.js'
 import { randomUUID } from 'node:crypto'
-import { get, all, run } from './db.js'
+import { get, all, run, db, dbPath } from './db.js'
+import { DatabaseSync } from 'node:sqlite'
+import { createReadStream, createWriteStream, existsSync, renameSync, rmSync, statSync } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
 import * as auth from './auth.js'
 import { kick, kickDoc, inMemoryDocStates } from './collab.js'
 
@@ -214,8 +217,42 @@ const LIST_USERS = `
          (SELECT COUNT(*) FROM sessions s WHERE s.user_id = users.id AND s.expires_at > ?) AS devices
   FROM users ORDER BY created_at`
 
+// 整库导出与分块导入。导入的文件先校验，再重启服务由 db.js 换库
+async function database(req, res) {
+  if (req.method === 'GET') {
+    const out = `${dbPath}.export-${randomUUID()}`
+    try {
+      db.exec(`VACUUM INTO '${out.replaceAll("'", "''")}'`)
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': statSync(out).size, 'Cache-Control': 'no-store' })
+      await pipeline(createReadStream(out), res)
+    } finally { rmSync(out, { force: true }) }
+    return
+  }
+  if (req.method !== 'POST') fail(405, 'method_not_allowed')
+  const query = new URL(req.url, 'http://x').searchParams
+  const offset = Number(query.get('offset'))
+  const part = `${dbPath}.import.part`
+  if (offset !== 0 && (!existsSync(part) || statSync(part).size !== offset)) fail(409, 'bad_offset')
+  await pipeline(req, createWriteStream(part, { flags: offset ? 'a' : 'w', mode: 0o600 }))
+  if (query.get('done') !== '1') return send(res, 200)
+  let valid = false
+  try {
+    const check = new DatabaseSync(part, { readOnly: true })
+    try {
+      valid = check.prepare('PRAGMA integrity_check').get().integrity_check === 'ok' &&
+        !!check.prepare("SELECT 1 FROM users WHERE role = 'admin' AND disabled = 0").get()
+    } finally { check.close() }
+  } catch { /* 不是 Notes 数据库 */ }
+  if (!valid) { rmSync(part, { force: true }); fail(400, 'bad_database') }
+  renameSync(part, `${dbPath}.import`)
+  send(res, 200)
+  // 非零退出码让 systemd（Restart=on-failure）拉起服务
+  setTimeout(() => process.exit(1), 500)
+}
+
 async function admin(req, res, me, path) {
   if (me.role !== 'admin') fail(403, 'admin_only')
+  if (path === '/api/admin/db') return database(req, res)
   if (path === '/api/admin/users') {
     if (req.method === 'GET') return send(res, 200, all(LIST_USERS, Date.now()))
     if (req.method === 'POST') {

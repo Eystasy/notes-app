@@ -250,3 +250,22 @@ export async function boot(): Promise<Boot> {
     return { state: 'login' }
   }
 }
+
+export async function exportDb(): Promise<Blob> {
+  const res = await fetchWithTimeout(SERVER + '/api/admin/db', { headers: await authHeaders() }, 600_000)
+  if (!res.ok) throw new ApiError(res.status, 'export_failed')
+  return res.blob()
+}
+
+/** 分块上传，单个请求不超过反向代理的 12MB 上限 */
+export async function importDb(file: File) {
+  const size = 8 * 1024 * 1024
+  for (let offset = 0; offset < file.size; offset += size) {
+    const done = offset + size >= file.size ? 1 : 0
+    const res = await fetchWithTimeout(`${SERVER}/api/admin/db?offset=${offset}&done=${done}`, {
+      method: 'POST', body: file.slice(offset, offset + size),
+      headers: { ...await authHeaders(), 'Content-Type': 'application/octet-stream' },
+    }, 600_000)
+    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? 'import_failed')
+  }
+}

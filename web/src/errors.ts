@@ -11,6 +11,7 @@ const TEXT: Record<string, string> = {
   same_password: '新密码不能和当前密码相同',
   username_taken: '这个用户名已经有了',
   bad_username: '用户名为 3–32 位字母、数字或 _ . -',
+  bad_database: '不是有效的 Notes 数据库文件',
   bad_origin: '访问地址与服务器设置不一致',
   image_too_large: '图片太大了',
   quota_exceeded: '图片空间已满',

@@ -1,10 +1,21 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, existsSync, renameSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-const dbPath = process.env.DB_PATH || 'db.sqlite'
+export const dbPath = process.env.DB_PATH || 'db.sqlite'
 // 首次部署时目录可能还不存在，先建好，避免直接崩在打开数据库上
 if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true })
+
+// 有待导入的数据库：先另存当前库，再换上新库
+if (existsSync(`${dbPath}.import`)) {
+  if (existsSync(dbPath)) {
+    const old = new DatabaseSync(dbPath)
+    old.exec(`VACUUM INTO '${`${dbPath}.before-import-${Date.now()}`.replaceAll("'", "''")}'`)
+    old.close()
+  }
+  for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true })
+  renameSync(`${dbPath}.import`, dbPath)
+}
 
 export const db = new DatabaseSync(dbPath)
 

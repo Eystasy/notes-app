@@ -36,6 +36,7 @@ import { errorText } from './errors'
 import { ChangePassword } from './App'
 import { Admin } from './Admin'
 import { AiPanel } from './AiPanel'
+import { DbTools } from './DbTools'
 import { AiSettings } from './AiSettings'
 import { PageActions } from './PageActions'
 
@@ -673,8 +674,6 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
               {pages && alive.length === 0 && <p className="muted-note">还没有页面，点“新建页面”开始。</p>}
             </>
           )}
-        <button className={`page-row ${view.name === 'trash' ? 'active' : ''}`}
-          onClick={() => setView({ name: 'trash' })}><Icon name="trash" />回收站{trashRoots.length > 0 ? `（${trashRoots.length}）` : ''}</button>
         </div>
         <button type="button" role="switch" className="theme-switch" aria-checked={theme === 'dark'} aria-label="深色模式"
           title={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
@@ -733,15 +732,7 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
           {view.name !== 'page' && opened && <StatusDot opened={opened} offline={offline} />}
         </header>
         {view.name === 'account' && (
-          <AccountSettings user={user} offline={offline} orderedPages={orderedAlive}
-            checkSession={checkSession} logout={logout} onHome={() => {
-              // 宽屏回到第一个页面；窄屏回到页面列表
-              if (!window.matchMedia('(max-width: 700px)').matches && orderedAlive[0]) openPage(orderedAlive[0].id)
-              else setView({ name: 'list' })
-            }} />
-        )}
-        {view.name === 'trash' && (
-          <section className="doc">
+          <AccountSettings trash={<section className="doc">
             <div className="page-tools">
               <h2 className="section-title">回收站</h2>
               {trashRoots.length > 0 && (
@@ -773,7 +764,12 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
                 )
               })}
             </ul>
-          </section>
+          </section>} user={user} offline={offline} orderedPages={orderedAlive}
+            checkSession={checkSession} logout={logout} onHome={() => {
+              // 宽屏回到第一个页面；窄屏回到页面列表
+              if (!window.matchMedia('(max-width: 700px)').matches && orderedAlive[0]) openPage(orderedAlive[0].id)
+              else setView({ name: 'list' })
+            }} />
         )}
         {view.name === 'page' && current && !current.deletedAt && currentMeta && (
           <Page key={view.id} headerSlot={headerSlot} userId={user.id} info={current} meta={currentMeta}
@@ -1059,19 +1055,22 @@ const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exp
   )
 })
 
-function AccountSettings({ user, offline, orderedPages, checkSession, logout, onHome }:
-  { onHome: () => void; user: User; offline: boolean; orderedPages: PageInfo[]; checkSession: () => void; logout: () => void }) {
+function AccountSettings({ trash, user, offline, orderedPages, checkSession, logout, onHome }:
+  { trash: ReactNode; onHome: () => void; user: User; offline: boolean; orderedPages: PageInfo[]; checkSession: () => void; logout: () => void }) {
   const [sessions, setSessions] = useState<SessionRow[] | null>(null)
   const [usage, setUsage] = useState<ImageUsage | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'account' | 'users' | 'ai'>('account')
+  const [tab, setTab] = useState<'account' | 'users' | 'ai' | 'trash'>('account')
   const back = <button type="button" className="settings-back" onClick={onHome}>‹ 返回首页</button>
-  const tabs = user.role === 'admin' && (
+  const tabs = (
     <div className="settings-tabs">
       <button type="button" aria-pressed={tab === 'account'} onClick={() => setTab('account')}>我的账号</button>
+      {user.role === 'admin' && <>
       <button type="button" aria-pressed={tab === 'users'} onClick={() => setTab('users')}>用户管理</button>
       <button type="button" aria-pressed={tab === 'ai'} onClick={() => setTab('ai')}>AI 助手</button>
+      </>}
+      <button type="button" aria-pressed={tab === 'trash'} onClick={() => setTab('trash')}>回收站</button>
     </div>
   )
 
@@ -1128,6 +1127,9 @@ function AccountSettings({ user, offline, orderedPages, checkSession, logout, on
     })
   }
 
+  if (tab === 'trash') {
+    return <><div className="doc settings-head">{back}{tabs}</div>{trash}</>
+  }
   if (tab === 'ai' && user.role === 'admin') {
     return <><div className="doc settings-head">{back}{tabs}</div><AiSettings /></>
   }
@@ -1140,6 +1142,7 @@ function AccountSettings({ user, offline, orderedPages, checkSession, logout, on
       {back}
       {tabs}
       <h2>账号设置</h2>
+      {location.protocol === 'app:' && user.role === 'admin' && <DbTools />}
       <ChangePassword onDone={checkSession} />
       <hr />
       <h3>登录设备</h3>

@@ -46,3 +46,5 @@ if (
     }).catch(() => { /* 注册失败不影响使用 */ })
   })
 }
+
+if (location.protocol === 'capacitor:') document.documentElement.classList.add('ios')
