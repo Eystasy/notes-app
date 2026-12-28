@@ -29,6 +29,53 @@ ask_choice() {
   done
 }
 
+uninstall_notes() {
+  say '卸载 Notes'
+  echo '将删除服务、程序、网页、数据库（含全部笔记和图片）以及本项目的反向代理配置。'
+  echo 'Caddy、Nginx、Node.js 和 /var/backups/notes 会保留。'
+  local answer backup f
+  read -r -p '确认卸载请输入大写 DELETE：' answer || return 0
+  [[ "$answer" == DELETE ]] || { echo '已取消。'; return 0; }
+
+  # 删除前先备份数据库，备份失败就中止
+  if [[ -f "$DB_DIR/db.sqlite" ]]; then
+    command -v sqlite3 >/dev/null || fail '缺少 sqlite3，无法备份，已中止。请先执行 apt-get install -y sqlite3'
+    backup="/root/notes-final-$(date +%F-%H%M%S).sqlite"
+    (umask 077; sqlite3 "$DB_DIR/db.sqlite" ".backup '$backup'")
+    [[ "$(sqlite3 "$backup" 'PRAGMA integrity_check;')" == ok ]] || fail '备份校验失败，已中止，未删除任何内容。'
+    echo "数据库已备份到 $backup"
+  fi
+
+  systemctl disable --now notes 2>/dev/null || true
+  rm -rf /etc/systemd/system/notes.service /etc/systemd/system/notes.service.d
+  rm -f /etc/cron.d/notes-backup /etc/logrotate.d/notes-backup /root/notes-admin-credentials.txt
+  rm -rf "$APP_DIR" "$WEB_DIR" "$DB_DIR"
+  if id notes >/dev/null 2>&1; then userdel notes || echo '用户 notes 未能删除，请手动处理。'; fi
+  systemctl daemon-reload
+
+  if compgen -G '/etc/caddy/conf.d/notes.caddy*' >/dev/null; then
+    rm -f /etc/caddy/conf.d/notes.caddy*
+    # 没有其他 Caddy 配置引用该 Token 时才删除
+    if [[ -f /etc/caddy/cloudflare.env ]] &&
+       ! grep -rqs --exclude=cloudflare.env --exclude='*.bak-*' 'CF_API_TOKEN' /etc/caddy; then
+      rm -f /etc/caddy/cloudflare.env /etc/systemd/system/caddy.service.d/cloudflare.conf
+      systemctl daemon-reload
+    fi
+    if systemctl is-active --quiet caddy; then
+      systemctl restart caddy || echo 'Caddy 重启失败，请检查 /etc/caddy/Caddyfile'
+    fi
+  fi
+
+  if [[ -f /etc/nginx/sites-available/notes ]]; then
+    rm -f /etc/nginx/sites-enabled/notes /etc/nginx/sites-available/notes
+    if nginx -t; then systemctl reload nginx || true; fi
+    echo '如用过 DNS 验证，证书和 /etc/letsencrypt/cloudflare.ini 需手动删除。'
+  fi
+
+  say '卸载完成'
+  echo '使用过“其他”模式的，请自行删除反向代理配置。'
+}
+
 [[ $EUID -eq 0 ]] || fail '请使用 root 运行：sudo bash install.sh'
 command -v apt-get >/dev/null || fail '当前安装器仅支持 Debian/Ubuntu（apt）。'
 
@@ -42,9 +89,10 @@ cat <<'BANNER'
 Notes v5.0.0 一键部署
 BANNER
 
-say '选择 Web 服务管理方式'
-choice=$(ask_choice '1. Caddy（推荐）  2. Nginx  3. 其他/自行管理  0. 退出：' 0 1 2 3)
+say '选择操作（安装请选 Web 服务管理方式）'
+choice=$(ask_choice '1. Caddy（推荐）  2. Nginx  3. 其他/自行管理  4. 卸载 Notes  0. 退出：' 0 1 2 3 4)
 [[ "$choice" != 0 ]] || exit 0
+if [[ "$choice" == 4 ]]; then uninstall_notes; exit 0; fi
 case "$choice" in 1) PROXY=caddy ;; 2) PROXY=nginx ;; 3) PROXY=other ;; esac
 
 say '选择 TLS 验证方式'
