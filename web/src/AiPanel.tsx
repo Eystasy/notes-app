@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { aiChat } from './lib/api'
 import { jsonToMarkdown } from './lib/markdown'
 import { errorText } from './errors'
@@ -21,6 +22,17 @@ function toHtml(md: string): string {
     box.remove()
   })
   return doc.body.innerHTML
+}
+
+// AI 回复可能夹带页面里的恶意内容：过滤 HTML，禁止图片等会自动外连的元素
+function Markdown({ text, className = '' }: { text: string; className?: string }) {
+  const html = DOMPurify.sanitize(marked.parse(text, { async: false, breaks: true }) as string, {
+    FORBID_TAGS: ['img', 'picture', 'source', 'video', 'audio', 'svg', 'style', 'form', 'button', 'textarea', 'select'],
+    FORBID_ATTR: ['style', 'background', 'poster'],
+  })
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  doc.querySelectorAll('a').forEach((a) => { a.target = '_blank'; a.rel = 'noopener noreferrer' })
+  return <div className={`ai-md ${className}`} dangerouslySetInnerHTML={{ __html: doc.body.innerHTML }} />
 }
 
 export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObject<string> }) {
@@ -76,12 +88,12 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
 
   function reply(content: string) {
     const match = /<(append|replace)>([\s\S]*?)<\/\1>/.exec(content)
-    if (!match) return <p>{content}</p>
+    if (!match) return <Markdown text={content} />
     const mode = match[1] as 'append' | 'replace'
     return (
       <>
-        <p>{content.replace(match[0], '').trim()}</p>
-        <p className="ai-draft">{match[2].trim()}</p>
+        <Markdown text={content.replace(match[0], '').trim()} />
+        <Markdown className="ai-draft" text={match[2].trim()} />
         <button onClick={() => apply('append', match[2])}>添加到页面末尾</button>
         {mode === 'replace' && canReplace() && <button onClick={() => apply('replace', match[2])}>替换全文</button>}
       </>

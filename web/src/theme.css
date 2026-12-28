@@ -538,3 +538,15 @@ header .sync-button { display: inline-flex; align-items: center; justify-content
 .ai-input textarea { border-radius: 14px; padding: 10px 14px; }
 @media (min-width: 900px) { body.ai-open main { margin-right: 400px; } }
 @media (max-width: 700px) { .ai-panel { width: 100%; } .ai-head, .ai-body, .ai-input { padding-left: 18px; padding-right: 18px; } }
+
+.ai-md { overflow-wrap: anywhere; user-select: text; }
+.ai-md > * { margin: 0 0 10px; }
+.ai-md h1, .ai-md h2, .ai-md h3, .ai-md h4 { font-size: 16px; line-height: 1.5; margin-top: 14px; }
+.ai-md ul, .ai-md ol { padding-left: 22px; }
+.ai-md li { margin-bottom: 4px; }
+.ai-md code { padding: 1px 4px; border-radius: 4px; background: var(--selected); font-size: .9em; }
+.ai-md pre { overflow-x: auto; padding: 10px 12px; border-radius: 8px; background: var(--selected); }
+.ai-md pre code { padding: 0; }
+.ai-md table { display: block; overflow-x: auto; border-collapse: collapse; }
+.ai-md th, .ai-md td { border: 1px solid var(--border); padding: 4px 8px; }
+.ai-md blockquote { margin-left: 0; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); }
