@@ -497,7 +497,7 @@ header .sync-button { display: inline-flex; align-items: center; justify-content
 
 .sidebar .new-page, .sidebar .page-row, .sidebar .pages .show-all { justify-content: flex-start; text-align: left; }
 .sidebar .pages .page-row { width: 100%; }
-.settings-back { display: block; margin-bottom: 12px; }
+.settings-back { display: block; margin-bottom: 12px; font-size: 16px; min-height: 40px; padding: 8px 18px; }
 .settings-tabs button { font-size: 16px; min-height: 40px; padding: 8px 18px; }
 .ai-settings select { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
 .ai-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -511,14 +511,14 @@ header .sync-button { display: inline-flex; align-items: center; justify-content
 :root.ios .sidebar .gear { top: 14px; right: 16px; width: 36px; height: 36px; }
 :root.ios .sidebar .search-box { margin: 0 0 10px; border: 0; border-radius: 10px; background: var(--selected); }
 :root.ios .sidebar .search-box input.search-input { min-height: 36px; font-size: 16px; }
-:root.ios .sidebar .page-row[aria-label^="账号设置"] { display: none; }
+@media (max-width: 700px) { :root.ios .sidebar .page-row[aria-label^="账号设置"] { display: none; } }
 :root.ios .sidebar .tree-row { min-height: 44px; border-radius: 10px; }
 :root.ios .sidebar .new-page { justify-content: center; border-radius: 24px; background: var(--accent); color: #fff; font-weight: 600; }
 :root.ios .doc { padding-left: 16px; padding-right: 16px; }
 :root.ios .settings-tabs { flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 10px; background: var(--selected); }
-:root.ios .settings-tabs button { flex: 1; min-width: 0; min-height: 36px; padding: 4px; border: 0; border-radius: 8px; background: none; font-size: 14px; white-space: nowrap; }
+:root.ios .settings-tabs button { flex: 1; min-width: 0; min-height: 36px; padding: 4px; border: 0; border-radius: 8px; background: none; font-size: 16px; white-space: nowrap; }
 :root.ios .settings-tabs button[aria-pressed='true'] { background: var(--bg); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-:root.ios .settings-back { border: 0; background: none; padding: 0; min-height: 40px; color: var(--accent); font-size: 17px; }
+:root.ios .settings-back { border: 0; background: none; padding: 0; min-height: 40px; color: var(--accent); font-size: 16px; }
 :root.ios .doc input:not([type='checkbox']):not([type='file']), :root.ios .doc select { min-height: 44px; font-size: 16px; }
 :root.ios .trash-list li, :root.ios .session-list li { flex-direction: column; align-items: stretch; }
 :root.ios .trash-actions button { flex: 1; }
