@@ -5,9 +5,11 @@ import type { Node as ProseNode } from '@tiptap/pm/model'
 import { ALIASES, highlight } from './highlight'
 import { iconSvg } from './icons'
 
-// [存储值, 显示名]。存储值会写进 Markdown 围栏，空串表示纯文本
+// [存储值, 显示名]。存储值会写进 Markdown 围栏。
+// 没指定语言的代码块默认按 Bash 处理；纯文本必须显式存成 'text'，否则重开后会变回默认值
+const DEFAULT_LANGUAGE = 'bash'
 const LANGUAGES: [string, string][] = [
-  ['', '纯文本'], ['bash', 'Bash'], ['c', 'C'], ['csharp', 'C#'], ['cpp', 'C++'], ['css', 'CSS'],
+  ['text', '纯文本'], ['bash', 'Bash'], ['c', 'C'], ['csharp', 'C#'], ['cpp', 'C++'], ['css', 'CSS'],
   ['dart', 'Dart'], ['diff', 'Diff'], ['dockerfile', 'Dockerfile'], ['go', 'Go'], ['graphql', 'GraphQL'],
   ['html', 'HTML'], ['ini', 'INI'], ['java', 'Java'], ['javascript', 'JavaScript'], ['json', 'JSON'],
   ['kotlin', 'Kotlin'], ['lua', 'Lua'], ['makefile', 'Makefile'], ['markdown', 'Markdown'],
@@ -21,7 +23,7 @@ const tokenCache = new WeakMap<ProseNode, ReturnType<typeof highlight>>()
 function blockDecorations(node: ProseNode, pos: number) {
   let tokens = tokenCache.get(node)
   if (!tokens) {
-    tokens = highlight(node.textContent, String(node.attrs.language ?? ''))
+    tokens = highlight(node.textContent, String(node.attrs.language || DEFAULT_LANGUAGE))
     tokenCache.set(node, tokens)
   }
   return tokens.map((t) => Decoration.inline(pos + 1 + t.from, pos + 1 + t.to, { class: `tok-${t.type}` }))
@@ -95,6 +97,9 @@ function button(className: string, label: string) {
 }
 
 export const CodeBlockWithBar = CodeBlock.extend({
+  addOptions() {
+    return { ...this.parent!(), defaultLanguage: DEFAULT_LANGUAGE }
+  },
   addProseMirrorPlugins() {
     const name = this.name
     const key = new PluginKey<DecorationSet>('codeHighlight')
@@ -132,7 +137,7 @@ export const CodeBlockWithBar = CodeBlock.extend({
       dom.append(bar, pre)
 
       const value = () => {
-        const raw = String(current.attrs.language ?? '')
+        const raw = String(current.attrs.language || DEFAULT_LANGUAGE)
         return ALIASES[raw] ?? raw
       }
       const showLanguage = () => {
@@ -154,7 +159,7 @@ export const CodeBlockWithBar = CodeBlock.extend({
         const pos = getPos()
         close()
         if (!editor.isEditable || typeof pos !== 'number') return
-        editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'language', id || null))
+        editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'language', id))
         editor.view.focus()
       }
       function open() {
