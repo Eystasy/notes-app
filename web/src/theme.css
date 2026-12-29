@@ -338,19 +338,18 @@ header { justify-content: flex-start; gap: 8px; }
 .table-toolbar button { font-size: 13px; }
 
 /* 代码块工具条 */
-.code-block { position: relative; margin: 8px 0; }
-/* 顶部留出一行给工具条，避免盖住代码首行 */
-.tiptap .code-block pre { margin: 0; padding-top: 44px; }
+.code-block { position: relative; margin: 8px 0; padding-top: 32px; }
+/* 工具条放在代码块外面的上方一行，不占代码区域 */
+.tiptap .code-block pre { margin: 0; }
 .tiptap .code-block.nowrap pre, .tiptap .code-block.nowrap code { white-space: pre; word-wrap: normal; overflow-wrap: normal; }
-.code-bar { position: absolute; top: 6px; right: 8px; display: flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid #e6e5e3; border-radius: 8px; opacity: 0; user-select: none; white-space: nowrap; font-family: inherit; }
-.code-block:hover .code-bar, .code-block:focus-within .code-bar, .code-block.open .code-bar { opacity: 1; }
+.code-bar { position: absolute; top: 0; right: 0; display: flex; gap: 2px; padding: 2px 0; user-select: none; white-space: nowrap; font-family: inherit; }
 .code-bar button { border: 0; background: none; min-height: 26px; padding: 2px 6px; font-size: 13px; color: var(--muted); }
 .code-bar button:hover, .code-bar button[aria-pressed='false'], .code-bar .code-item.active { background: #efeeec; }
 .code-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; width: 220px; padding: 8px; background: var(--bg); border: 1px solid #e6e5e3; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
 .code-menu input { width: 100%; min-height: 30px; padding: 4px 8px; font-size: 14px; }
 .code-menu-list { max-height: 260px; overflow-y: auto; margin-top: 6px; font-size: 14px; }
 .code-bar .code-item { display: flex; width: 100%; align-items: center; justify-content: space-between; min-height: 30px; font-size: 14px; color: var(--text); }
-@media (hover: none) { .code-bar { opacity: 1; } .tiptap .code-block pre { padding-top: 46px; } .code-menu input { font-size: 16px; } }
+@media (hover: none) { .code-block { padding-top: 36px; } .code-menu input { font-size: 16px; } }
 .code-lang::after { content: ' ⌄'; }
 
 /* 语法高亮 */
