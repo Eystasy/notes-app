@@ -1,5 +1,0 @@
-# 放到 /etc/cron.d/notes-backup，每天 3 点以 notes 用户备份。
-# 注意：日志重定向在 backup.sh 运行前就打开，/var/backups/notes 必须预先存在
-# 且 notes 用户可写（见 deploy/README.md 的 install -d），否则备份根本不会执行。
-# backup.log 的轮转见 notes-backup.logrotate。
-0 3 * * * notes DB_PATH=/var/lib/notes/db.sqlite BACKUP_DIR=/var/backups/notes /bin/bash /opt/notes/backup.sh >> /var/backups/notes/backup.log 2>&1
