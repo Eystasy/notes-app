@@ -1,0 +1,77 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      # iOS 15.5 兼容检查：依赖里不能有正则后行断言（(?<= 与 (?<!），否则整页白屏
+      - name: check no lookbehind in dist
+        run: |
+          if grep -rF -e '(?<=' -e '(?<!' web/dist/assets/ ; then
+            echo 'dist 中发现正则后行断言，iOS 15.5 会白屏'
+            exit 1
+          fi
+          echo 'OK: 无后行断言'
+      # Capacitor 必须锁 8.x（9.x 最低 iOS 16）：声明范围与 lock 实际解析版本都查
+      - name: check capacitor 8.x
+        run: |
+          node -e "
+            const p = require('./web/package.json');
+            const lock = require('./web/package-lock.json');
+            const deps = { ...p.dependencies, ...p.devDependencies };
+            let bad = 0;
+            for (const [name, ver] of Object.entries(deps)) {
+              if (!name.startsWith('@capacitor/')) continue;
+              if (!/^[~^]?8\./.test(ver)) {
+                console.error(name, ver, '声明不是 8.x'); bad = 1;
+              }
+              const resolved = lock.packages?.['node_modules/' + name]?.version;
+              if (resolved && !resolved.startsWith('8.')) {
+                console.error(name, resolved, 'lock 解析不是 8.x'); bad = 1;
+              }
+            }
+            process.exit(bad);
+          "
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        working-directory: server
+      # server 测试包含 deploy/backup.sh、restore.sh 的脚本测试（需要 sqlite3，
+      # ubuntu runner 自带；缺失时该组测试会跳过而不是误报通过，见 deploy.test.mjs）
+      - run: npm test
+        working-directory: server
+      - run: npm run build
+        working-directory: server
+      - run: bash -n deploy/backup.sh deploy/restore.sh deploy/install.sh
+      # 桌面端主进程语法 + 令牌存储单测（不需要装 Electron）
+      - run: node --check desktop/main.js && node --check desktop/preload.js && node --check desktop/token-store.js
+      - run: node --test "desktop/test/*.test.mjs"

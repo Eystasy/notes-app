@@ -1,0 +1,32 @@
+[Unit]
+Description=Notes sync server
+After=network.target
+
+[Service]
+User=notes
+StateDirectory=notes
+StateDirectoryMode=0700
+Group=notes
+WorkingDirectory=/opt/notes
+Environment=DB_PATH=/var/lib/notes/db.sqlite
+Environment=PORT=1234
+Environment=WS_MAX_PAYLOAD_MB=64
+Environment=PUBLIC_ORIGIN=https://ns.okkk.top
+# 图片上限（可选，默认单文件 10MB、每用户 500MB）
+# 调大 IMAGE_MAX_MB 时必须同步调大 notes.caddy 的 request_body max_size，
+# 否则上传先被 Caddy 以 413 拦下。
+#Environment=IMAGE_MAX_MB=10
+#Environment=IMAGE_QUOTA_MB=500
+ExecStart=/usr/bin/node /opt/notes/server.mjs
+Restart=on-failure
+RestartSec=3
+MemoryMax=1G
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/notes
+
+[Install]
+WantedBy=multi-user.target
