@@ -3,6 +3,7 @@ import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
 import { api, SERVER } from './api'
 import { docToMarkdown, extractText } from './docText'
+import { canonical, createGate, sha256Hex } from './syncGate'
 
 // 所有页面共用一条 WebSocket
 let socket: HocuspocusProviderWebsocket | null = null
@@ -25,7 +26,6 @@ export function openDoc(
 ) {
   // 编辑器要打开的页面若在预下载，须在 attach 前中止
   if (!options?.quiet) downloading.get(`${userId}:${key}`)?.()
-  socket ??= new HocuspocusProviderWebsocket({ url: SERVER.replace(/^http/, 'ws') + '/collab' })
   const doc = new Y.Doc()
   const local = new IndexeddbPersistence(`notes:${userId}:${key}`, doc)
   let closed = false
@@ -33,25 +33,47 @@ export function openDoc(
   const notify = () => {
     if (!closed && !options?.quiet) checkSession()
   }
-  const remote = new HocuspocusProvider({
-    websocketProvider: socket,
-    name: `u/${userId}/${key}`, // key 为 'workspace' 或 `page/${pageId}`
-    document: doc,
-    token: async () => (await api<{ ticket: string }>('/api/auth/ticket', 'POST')).ticket,
-    // 只有明确的鉴权失败才重新确认账号状态。普通 WebSocket 断线（弱网、切换网络、
-    // 大文档传输中断）由 Hocuspocus 自动重连；不能把普通断线误判成退出登录。
-    onAuthenticationFailed: notify,
-    // 后台合并发送：800ms 内的编辑合成一条消息。固定窗口（连续打字也会按时发出），
-    // 关闭页面时先发完缓冲；断线丢弃的缓冲由重连时的状态向量交换补齐。
-    flushDelay: 800,
+  const connect = () => {
+    socket ??= new HocuspocusProviderWebsocket({ url: SERVER.replace(/^http/, 'ws') + '/collab' })
+    const provider = new HocuspocusProvider({
+      websocketProvider: socket,
+      name: `u/${userId}/${key}`, // key 为 'workspace' 或 `page/${pageId}`
+      document: doc,
+      token: async () => (await api<{ ticket: string }>('/api/auth/ticket', 'POST')).ticket,
+      // 只有明确的鉴权失败才重新确认账号状态。普通 WebSocket 断线（弱网、切换网络、
+      // 大文档传输中断）由 Hocuspocus 自动重连；不能把普通断线误判成退出登录。
+      onAuthenticationFailed: notify,
+      // 后台合并发送：800ms 内的编辑合成一条消息。固定窗口（连续打字也会按时发出），
+      // 关闭页面时先发完缓冲；断线丢弃的缓冲由重连时的状态向量交换补齐。
+      flushDelay: 800,
+    })
+    provider.attach()
+    return provider
+  }
+  // 先和云端比对指纹，一致就不连接；本机改动后才启用同步
+  const remote = createGate({
+    doc,
+    localOrigin: local,
+    localReady: local.whenSynced,
+    isEmpty: () => doc.store.clients.size === 0,
+    localDigest: () => sha256Hex(canonical(Y.snapshot(doc))),
+    remoteDigest: async () => (await api<{ digest: string | null }>(`/api/docs/digest?key=${encodeURIComponent(key)}`)).digest,
+    connect,
   })
-  remote.attach()
+  // 没连接时收不到其他设备的推送：回到前台、网络恢复时再比对一次
+  const recheck = () => { if (!document.hidden) void remote.check() }
+  document.addEventListener('visibilitychange', recheck)
+  window.addEventListener('online', recheck)
+  window.addEventListener('notes-recheck', recheck)
   const registryKey = `${userId}:${key}`
   if (!options?.quiet) openKeys.add(registryKey)
   const close = () => {
     if (closed) return
     closed = true
     if (!options?.quiet) openKeys.delete(registryKey)
+    document.removeEventListener('visibilitychange', recheck)
+    window.removeEventListener('online', recheck)
+    window.removeEventListener('notes-recheck', recheck)
     remote.destroy()
     local.destroy()
     doc.destroy()

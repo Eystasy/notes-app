@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createReadStream, createWriteStream, existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import * as auth from './auth.js'
-import { kick, kickDoc, inMemoryDocStates } from './collab.js'
+import { kick, kickDoc, inMemoryDocStates, docDigest } from './collab.js'
 
 const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN || 'https://ns.okkk.top'
 const NATIVE_ORIGINS = new Set(['app://local', 'capacitor://localhost'])
@@ -387,6 +387,12 @@ async function route(req, res) {
   }
   if (path === '/api/docs' && method === 'GET') {
     return send(res, 200, all('SELECT name, updated_at AS updatedAt FROM docs WHERE owner_id = ?', me.id))
+  }
+  if (path === '/api/docs/digest' && method === 'GET') {
+    const key = new URL(req.url, 'http://x').searchParams.get('key') ?? ''
+    if (!/^(workspace|page\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(key)) fail(400, 'bad_value')
+    // 名称里固定带当前用户 ID，只能查自己的文档
+    return send(res, 200, { digest: docDigest(`u/${me.id}/${key}`) })
   }
   if (path.startsWith('/api/docs/page/') && method === 'DELETE') {
     const uuid = path.slice('/api/docs/page/'.length).toLowerCase()

@@ -6,6 +6,9 @@ import DOMPurify from 'dompurify'
 import { aiChat } from './lib/api'
 import { jsonToMarkdown } from './lib/markdown'
 import { errorText } from './errors'
+import { Capacitor } from '@capacitor/core'
+import { Keyboard } from '@capacitor/keyboard'
+import { isIOS } from './ios/platform'
 
 interface Msg { role: 'user' | 'assistant'; content: string }
 const LIMIT = 60_000
@@ -46,10 +49,17 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
   useEffect(() => () => running.current?.abort(), [])
 
   useEffect(() => {
-    const show = () => setOpen(true)
+    const show = () => {
+      // iOS：先收起正文键盘，面板从底部弹出
+      if (isIOS) {
+        editor.commands.blur()
+        if (Capacitor.isNativePlatform()) void Keyboard.hide().catch(() => {})
+      }
+      setOpen(true)
+    }
     window.addEventListener('notes-ai-open', show)
     return () => window.removeEventListener('notes-ai-open', show)
-  }, [])
+  }, [editor])
   useEffect(() => {
     document.body.classList.toggle('ai-open', open)
     return () => document.body.classList.remove('ai-open')
@@ -92,10 +102,13 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
 
   function apply(mode: 'append' | 'replace', md: string) {
     if (editor.isDestroyed || !editor.isEditable) return
-    if (mode === 'append') editor.chain().focus().insertContentAt(editor.state.doc.content.size, toHtml(md)).run()
-    else if (canReplace() && confirm('用 AI 的内容替换整个页面正文？可以用 Ctrl+Z 撤销。')) {
-      editor.chain().focus().selectAll().insertContent(toHtml(md)).run()
-    }
+    // iOS 上不聚焦正文，避免键盘突然弹出
+    const chain = () => isIOS ? editor.chain() : editor.chain().focus()
+    if (mode === 'append') chain().insertContentAt(editor.state.doc.content.size, toHtml(md)).run()
+    else if (canReplace() && confirm(`用 AI 的内容替换整个页面正文？${isIOS ? '可在键盘上方的“Aa”里撤销。' : '可以用 Ctrl+Z 撤销。'}`)) {
+      chain().selectAll().insertContent(toHtml(md)).run()
+    } else return
+    if (isIOS) setOpen(false)
   }
 
   function reply(raw: string) {
@@ -118,34 +131,50 @@ export function AiPanel({ editor, titleRef }: { editor: Editor; titleRef: RefObj
     )
   }
 
-  return createPortal(
-    open ? (
-      <aside className="ai-panel" aria-label="AI 助手">
-        <div className="ai-head">
-          <strong>AI 助手</strong>
-          <button aria-label="收起" title="收起" onClick={() => setOpen(false)}>»</button>
-        </div>
-        <div className="ai-body">
-          {messages.length === 0 && ['总结这个页面', '归纳要点和待办事项', '润色全文'].map((s) => (
+  const body = (
+    <div className="ai-body">
+      {messages.length === 0 && (
+        <div className="ai-suggests">
+          {['总结这个页面', '归纳要点和待办事项', '润色全文'].map((s) => (
             <button key={s} className="ai-suggest" onClick={() => void ask(s)}>{s}</button>
           ))}
-          {messages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}>{m.role === 'user' ? <p>{m.content}</p> : reply(m.content)}</div>)}
-          {busy && <p className="muted-note" role="status">{messages.at(-1)?.role === 'assistant' ? '正在生成…' : '正在思考…'}</p>}
-          {error && <p className="danger" role="alert">{error}</p>}
-          <div ref={end} />
         </div>
-        <form className="ai-input" onSubmit={(e) => { e.preventDefault(); void ask(input) }}>
-          <textarea aria-label="向 AI 提问" placeholder="向 AI 提问，Enter 发送" rows={3} value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(input) }
-            }} />
-          {busy
-            ? <button type="button" onClick={() => running.current?.abort()}>停止</button>
-            : <button className="primary" disabled={!input.trim()}>发送</button>}
-        </form>
-      </aside>
-    ) : (
+      )}
+      {messages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}>{m.role === 'user' ? <p>{m.content}</p> : reply(m.content)}</div>)}
+      {busy && <p className="muted-note" role="status">{messages.at(-1)?.role === 'assistant' ? '正在生成…' : '正在思考…'}</p>}
+      {error && <p className="danger" role="alert">{error}</p>}
+      <div ref={end} />
+    </div>
+  )
+  const composer = (
+    <form className="ai-input" onSubmit={(e) => { e.preventDefault(); void ask(input) }}>
+      <textarea aria-label="向 AI 提问" placeholder={isIOS ? '问问 AI' : '向 AI 提问，Enter 发送'} rows={isIOS ? 1 : 3} value={input}
+        enterKeyHint={isIOS ? 'send' : undefined}
+        onChange={(e) => setInput(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(input) }
+        }} />
+      {busy
+        ? <button type="button" aria-label="停止" onClick={() => running.current?.abort()}>{isIOS ? '■' : '停止'}</button>
+        : <button className="primary" aria-label="发送" disabled={!input.trim()}
+            onMouseDown={(e) => e.preventDefault()}>{isIOS ? '↑' : '发送'}</button>}
+    </form>
+  )
+
+  return createPortal(
+    open ? (
+      <>
+        {isIOS && <div className="ai-scrim" onClick={() => setOpen(false)} />}
+        <aside className={`ai-panel ${isIOS ? 'ios-sheet' : ''}`} aria-label="AI 助手">
+          <div className="ai-head">
+            <strong>AI 助手</strong>
+            <button aria-label="收起" title="收起" onClick={() => setOpen(false)}>{isIOS ? '完成' : '»'}</button>
+          </div>
+          {body}
+          {composer}
+        </aside>
+      </>
+    ) : isIOS ? null : (
       <button className="ai-fab" aria-label="打开 AI 助手" title="与 AI 一起使用" onClick={() => setOpen(true)}>✦</button>
     ), document.body)
 }

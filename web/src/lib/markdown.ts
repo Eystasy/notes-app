@@ -149,14 +149,21 @@ function tableMarkdown(node: MdNode): string {
   const firstRow = rows[0]
   const hasHeader = (firstRow.content ?? []).some((cell) => cell.type === 'tableHeader')
   const lines: string[] = []
+  // 列对齐取首行单元格的设置，用 GFM 的冒号语法表示
+  const marks: string[] = []
+  for (const cell of firstRow.content ?? []) {
+    const align = cell.attrs?.align
+    marks.push(align === 'center' ? ':---:' : align === 'right' ? '---:' : '---')
+  }
+  const divider = `| ${Array.from({ length: cols }, (_, i) => marks[i] ?? '---').join(' | ')} |`
   if (hasHeader) {
     lines.push(pad(grid[0]))
-    lines.push(`| ${Array.from({ length: cols }, () => '---').join(' | ')} |`)
+    lines.push(divider)
     for (const cells of grid.slice(1)) lines.push(pad(cells))
   } else {
     // 无表头时补空表头，全部行作数据行，避免第一行被误当表头
     lines.push(pad([]))
-    lines.push(`| ${Array.from({ length: cols }, () => '---').join(' | ')} |`)
+    lines.push(divider)
     for (const cells of grid) lines.push(pad(cells))
   }
   return lines.join('\n')

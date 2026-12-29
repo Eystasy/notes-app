@@ -2,6 +2,8 @@ import { Component, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './theme.css'
+import './ios/ios.css'
+import { isIOS } from './ios/platform'
 
 class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
@@ -47,4 +49,4 @@ if (
   })
 }
 
-if (location.protocol === 'capacitor:') document.documentElement.classList.add('ios')
+if (isIOS) document.documentElement.classList.add('ios')

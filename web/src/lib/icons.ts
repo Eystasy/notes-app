@@ -21,6 +21,12 @@ const PATHS = {
   copy: '<rect x="5.500" y="5.500" width="8.500" height="8.500" rx="1.500"/><path d="M10.500 3V2.500a1 1 0 0 0-1-1h-7a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1H3"/>',
   wrap: '<path d="M2 3.500h12 M2 8h10a2.500 2.500 0 0 1 0 5H8 M10 11l-2 2 2 2 M2 13h3"/>',
   check: '<path d="M3 8.500l3.500 3.500L13 4.500"/>',
+  table: '<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M2 6.500h12 M2 9.800h12 M8 3v10"/>',
+  checklist: '<circle cx="3.500" cy="4.500" r="2"/><circle cx="3.500" cy="11.500" r="2"/><path d="M8 4.500h6.500 M8 11.500h6.500"/>',
+  camera: '<path d="M2 5h2.800l1.200-2h4l1.200 2H14v8H2z"/><circle cx="8" cy="8.700" r="2.500"/>',
+  spark: '<path d="M8 1.800l1.600 4.600 4.600 1.600-4.600 1.600L8 14.200 6.400 9.600 1.800 8l4.600-1.600z"/>',
+  close: '<path d="M3.500 3.500l9 9 M12.500 3.500l-9 9"/>',
+  menu: '<path d="M2 5h12 M2 11h8"/>',
 } as const
 
 export type IconName = keyof typeof PATHS

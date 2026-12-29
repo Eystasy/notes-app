@@ -11,6 +11,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import Collaboration from '@tiptap/extension-collaboration'
 import { TableKit } from '@tiptap/extension-table'
+import { AlignedCell, AlignedHeader, alignCells, alignTable } from './lib/tableAlign'
 import DragHandle from '@tiptap/extension-drag-handle'
 import { Capacitor } from '@capacitor/core'
 import { Keyboard } from '@capacitor/keyboard'
@@ -39,6 +40,9 @@ import { AiPanel } from './AiPanel'
 import { DbTools } from './DbTools'
 import { AiSettings } from './AiSettings'
 import { PageActions } from './PageActions'
+import { isIOS } from './ios/platform'
+import { IosHome } from './ios/IosHome'
+import { IosToolbar } from './ios/IosToolbar'
 
 // trackSync=false 时不订阅同步事件：页面组件不必随每次同步重渲染
 function useDoc(userId: string, key: string, checkSession: () => void, trackSync = true) {
@@ -137,6 +141,14 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
     try { localStorage.setItem('notes-theme', theme) } catch { /* 本次会话仍可切换 */ }
   }, [theme])
   const { opened, synced } = useDoc(user.id, 'workspace', checkSession)
+  // iOS 侧边栏抽屉；切换页面后自动收起
+  const [drawer, setDrawer] = useState(false)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
+  useEffect(() => { setDrawer(false) }, [view])
+  // 回到列表或打开侧栏时，向云端核对一次目录是否有变化（只比指纹）
+  useEffect(() => {
+    if (view.name === 'list' || drawer) window.dispatchEvent(new Event('notes-recheck'))
+  }, [view.name, drawer])
   // “正在连接”只在首次同步前显示，之后的状态看圆点
   const [connected, setConnected] = useState(false)
   useEffect(() => { if (synced) setConnected(true) }, [synced])
@@ -603,8 +615,31 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
   const activeRoot = current ? (ancestorsOf(current)[0] ?? current).id : null
   const shownRoots = showAll ? roots : roots.filter((p, i) => i < ROOT_LIMIT || p.id === activeRoot)
 
+  // 底部“新建”按钮在编辑器里，通过事件通知这里
+  const createRef = useRef(create)
+  createRef.current = create
+  useEffect(() => {
+    const onNew = () => createRef.current(null)
+    window.addEventListener('notes-new-page', onNew)
+    return () => window.removeEventListener('notes-new-page', onNew)
+  }, [])
+
   const menuPage = menu ? infos.get(menu.id) : undefined
   const favorites = orderedAlive.filter((p) => p.favorite)
+  const searchList = (
+    <div className="search-results">
+      {searching && <p className="muted-note">正在搜索…</p>}
+      {searchResults.map(({ page, snippet }) => (
+        <button key={page.id} className="search-row" onClick={() => openPage(page.id)}>
+          <span className="search-row-title">{page.title || '未命名'}</span>
+          {snippet && <span className="search-row-snippet">{snippet}</span>}
+        </button>
+      ))}
+      {!searching && searchResults.length === 0 && (
+        <p className="muted-note">没有找到包含“{query.trim()}”的页面。</p>
+      )}
+    </div>
+  )
   const moreButton = (p: PageInfo) => (
     <button className="tree-add tree-more" aria-label={`${p.title || '未命名'} 的更多操作`} title="删除、创建副本等…"
       onClick={(e) => setMenu({ id: p.id, anchor: e.currentTarget.getBoundingClientRect() })}><Icon name="more" /></button>
@@ -623,10 +658,22 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
             : ''
 
   return (
-    <div className={`app ${view.name === 'list' ? 'show-list' : 'show-main'} ${sideHidden ? 'side-hidden' : ''}`}
-      style={{ '--side-w': `${sideWidth}px` } as CSSProperties}>
+    <div className={`app ${view.name === 'list' ? 'show-list' : 'show-main'} ${sideHidden && !isIOS ? 'side-hidden' : ''} ${drawer ? 'drawer-open' : ''}`}
+      style={{ '--side-w': `${sideWidth}px` } as CSSProperties}
+      onTouchStart={isIOS ? (e) => { const t = e.touches[0]; swipe.current = { x: t.clientX, y: t.clientY } } : undefined}
+      onTouchEnd={isIOS ? (e) => {
+        const from = swipe.current
+        swipe.current = null
+        if (!from) return
+        const dx = e.changedTouches[0].clientX - from.x
+        const dy = e.changedTouches[0].clientY - from.y
+        if (Math.abs(dx) < 60 || Math.abs(dy) > 50) return
+        // 从屏幕左边缘右滑打开，抽屉打开时左滑关闭
+        if (dx > 0 && from.x < 32) setDrawer(true)
+        else if (dx < 0 && drawer) setDrawer(false)
+      } : undefined}>
       <nav className="sidebar">
-        <h1><span className="list-title">页面</span></h1>
+        <h1><span className="list-title">{isIOS ? '极简notes' : '页面'}</span></h1>
         <button className="gear" aria-label="设置" onClick={() => setView({ name: 'account' })}><Icon name="settings" /></button>
         <button className="side-toggle" aria-label="收起侧栏" title="收起侧栏（Ctrl+\\）" onClick={() => setSideHidden(true)}><Icon name="sidebar" /></button>
         <div className="side-actions">
@@ -637,22 +684,10 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
             <kbd>Ctrl+K</kbd>
           </div>
           <button className="primary new-page" aria-label="新建页面" onClick={() => create(null)} disabled={!pages}><Icon name="compose" />新页面</button>
+          {isIOS && <button className="page-row" onClick={() => { setDrawer(false); setView({ name: 'list' }) }}><Icon name="page" />所有页面</button>}
         </div>
         <div className="pages">
-          {q ? (
-            <div className="search-results">
-              {searching && <p className="muted-note">正在搜索…</p>}
-              {searchResults.map(({ page, snippet }) => (
-                <button key={page.id} className="search-row" onClick={() => openPage(page.id)}>
-                  <span className="search-row-title">{page.title || '未命名'}</span>
-                  {snippet && <span className="search-row-snippet">{snippet}</span>}
-                </button>
-              ))}
-              {!searching && searchResults.length === 0 && (
-                <p className="muted-note">没有找到包含“{query.trim()}”的页面。</p>
-              )}
-            </div>
-          ) : (
+          {q ? searchList : (
             <>
               {favorites.length > 0 && <>
                 <p className="tree-section">收藏</p>
@@ -684,7 +719,17 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
         </button>
         <button className="page-row" onClick={() => setView({ name: 'account' })} aria-label={`账号设置（${user.username}）`}><Icon name="settings" />设置</button>
         {prefetchText && <p className="prefetch-status" role="status">{prefetchText}</p>}
+        {isIOS && (
+          <div className="drawer-foot">
+            <span className="avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+            <span className="drawer-user">{user.username}</span>
+            <button aria-label="深色模式" aria-pressed={theme === 'dark'}
+              onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '☀︎' : '☾'}</button>
+            <button aria-label="设置" onClick={() => { setDrawer(false); setView({ name: 'account' }) }}><Icon name="settings" /></button>
+          </div>
+        )}
       </nav>
+      {isIOS && <div className="drawer-scrim" onClick={() => setDrawer(false)} />}
       {menu && menuPage && !menuPage.deletedAt && (
         <PageMenu key={menu.id} page={menuPage} anchor={menu.anchor} onClose={closeMenu}
           targets={orderedAlive.filter((p) => !isInSubtree(menu.id, p.id))}
@@ -721,6 +766,10 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
         <header>
           <button className="side-toggle open-side" aria-label="展开侧栏" title="展开侧栏（Ctrl+\\）" onClick={() => setSideHidden(false)}><Icon name="sidebar" /></button>
           <button className="back" aria-label="返回" onClick={() => setView({ name: 'list' })}>‹ 返回</button>
+          {isIOS && <button className="ios-menu" aria-label="打开侧边栏" onClick={() => {
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+            setDrawer(true)
+          }}><Icon name="menu" /></button>}
           <span className="crumb">
             {current && ancestorsOf(current).map((a) => (
               <span key={a.id}><button onClick={() => openPage(a.id)}>{a.title || '新页面'}</button><span className="sep">/</span></span>
@@ -731,6 +780,13 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
           <div className="header-actions" ref={setHeaderSlot} />
           {view.name !== 'page' && opened && <StatusDot opened={opened} offline={offline} />}
         </header>
+        {isIOS && view.name === 'list' && (
+          <IosHome userId={user.id} pages={alive} ready={!!pages}
+            titles={new Map(alive.map((p) => [p.id, p.title]))}
+            query={query} onQuery={setQuery} results={searchList}
+            onOpen={openPage} onCreate={() => create(null)}
+            onMore={(id, anchor) => setMenu({ id, anchor })} />
+        )}
         {view.name === 'account' && (
           <AccountSettings trash={<section className="doc">
             <div className="page-tools">
@@ -767,7 +823,7 @@ export function Workspace({ user, offline: initialOffline, checkSession, logout 
           </section>} user={user} offline={offline} orderedPages={orderedAlive}
             checkSession={checkSession} logout={logout} onHome={() => {
               // 宽屏回到第一个页面；窄屏回到页面列表
-              if (!window.matchMedia('(max-width: 700px)').matches && orderedAlive[0]) openPage(orderedAlive[0].id)
+              if (!isIOS && !window.matchMedia('(max-width: 700px)').matches && orderedAlive[0]) openPage(orderedAlive[0].id)
               else setView({ name: 'list' })
             }} />
         )}
@@ -879,7 +935,9 @@ const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exp
       TaskList,
       TaskItem.configure({ nested: true }),
       ImageNode,
-      TableKit.configure({ table: { resizable: true } }),
+      TableKit.configure({ table: { resizable: true }, tableCell: false, tableHeader: false }),
+      AlignedCell,
+      AlignedHeader,
       SlashMenu.configure({ onImage: () => fileInput.current?.click(), onPage: () => createChildRef.current() }),
       // 块拖拽手柄：只拖顶层块，避免列表/表格内部拖拽与同步、键盘工具栏冲突
       DragHandle.configure({
@@ -1001,6 +1059,11 @@ const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exp
   ]
   const icons: Record<string, string> = { 标题: 'H1', 待办: '☐', 列表: '•≡', 缩进: '⇥', 减少缩进: '⇤', 表格: '⊞', 撤销: '↶', 重做: '↷' }
   const tableTools: [string, () => void][] = [
+    ['居左', () => alignCells(editor, 'left')],
+    ['居中', () => alignCells(editor, 'center')],
+    ['居右', () => alignCells(editor, 'right')],
+    ['整表居中', () => alignTable(editor, 'center')],
+    ['表头开关', () => chain().toggleHeaderRow().run()],
     ['上方加行', () => chain().addRowBefore().run()],
     ['下方加行', () => chain().addRowAfter().run()],
     ['删除行', () => chain().deleteRow().run()],
@@ -1026,6 +1089,10 @@ const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exp
 
   return (
     <>
+      {isIOS ? (
+        <IosToolbar editor={editor} headerSlot={headerSlot} uploading={uploading}
+          onPhoto={() => fileInput.current?.click()} onDone={hideKeyboard} />
+      ) : (
       <div className="toolbar">
         {tools.map(([label, action]) => (
           <button key={label} onMouseDown={(e) => e.preventDefault()} onClick={action} aria-label={label} title={label}>{icons[label]}</button>
@@ -1033,13 +1100,14 @@ const Editor = memo(function Editor({ doc, titleRef, onTouch, onCreateChild, exp
         <button onMouseDown={(e) => e.preventDefault()} disabled={uploading}
           onClick={() => fileInput.current?.click()} aria-label="图片" title="图片">{uploading ? '…' : <Icon name="image" />}</button>
         <button onMouseDown={(e) => e.preventDefault()} onClick={hideKeyboard} aria-label="收起键盘" title="收起键盘"><Icon name="keyboard" /></button>
-        <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="选择图片"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? [])
-            e.target.value = ''
-            void insertFiles(files)
-          }} />
       </div>
+      )}
+      <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="选择图片"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ''
+          void insertFiles(files)
+        }} />
       {inTable && (
         <div className="toolbar table-toolbar" aria-label="表格操作">
           {tableTools.map(([label, action]) => (

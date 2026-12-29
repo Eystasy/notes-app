@@ -2,6 +2,7 @@ import { Hocuspocus } from '@hocuspocus/server'
 import * as Y from 'yjs'
 import { get, run } from './db.js'
 import { userByTicket } from './auth.js'
+import { digestSnapshot } from './digest.js'
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const DOC_NAME = new RegExp(`^u/(${UUID})/(workspace|page/${UUID})$`)
@@ -99,6 +100,19 @@ export function kickDoc(name) {
       try { connection.close() } catch { /* 同上，逐个容错 */ }
     }
   }
+}
+
+// 文档指纹。优先用内存里的文档（可能比库里新）；已删除返回 null
+export function docDigest(name) {
+  if (isTombstoned(name)) return null
+  const live = hocuspocus.documents.get(name)
+  if (live) return digestSnapshot(Y.snapshot(live))
+  const doc = new Y.Doc()
+  const row = get('SELECT state FROM docs WHERE name = ?', name)
+  if (row) Y.applyUpdate(doc, row.state)
+  const digest = digestSnapshot(Y.snapshot(doc))
+  doc.destroy()
+  return digest
 }
 
 // 某用户当前在内存中的文档状态（可能还没 debounce 落盘）。

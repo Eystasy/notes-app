@@ -260,3 +260,9 @@ test('docText: 表格 Markdown 导出与搜索文本包含单元格', () => {
   assert.ok(plain.includes('牛奶'))
   assert.ok(plain.includes('两盒'))
 })
+
+test('jsonToMarkdown: 表格列对齐', () => {
+  const cell = (value, align) => ({ type: 'tableHeader', attrs: { align }, content: [para(text(value))] })
+  const table = { type: 'table', content: [{ type: 'tableRow', content: [cell('甲', null), cell('乙', 'center'), cell('丙', 'right')] }] }
+  assert.match(jsonToMarkdown(doc(table)), /\| --- \| :---: \| ---: \|/)
+})
